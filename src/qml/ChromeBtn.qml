@@ -12,6 +12,7 @@ Rectangle {
     property string label: ""
     property bool active: false
     property string kind: ""          // 语义：loop/ab/theme/shader/grid/fs/lang/prev/next...
+    property bool symbolGlyph: false  // label 是 ▶/❚❚ 这类符号 → 走 Symbol 字体，别让 Qt 扫库回退
     signal clicked()
 
     // 形态参数（一次算好，各 shape 分支共用）
@@ -70,7 +71,7 @@ Rectangle {
         color: active
                ? (isPixel || isLcd ? "#0F380F" : (isLuna ? "#000000" : (isDet ? "#ff2d2d" : Theme.ink)))
                : (isLuna ? "#1f2226" : (isDet ? "#f2f2f2" : Theme.inkDim))
-        font.family: Theme.fontFamily
+        font.family: btn.symbolGlyph ? Theme.symbolFont : Theme.fontFamily
         font.pixelSize: Theme.fontSize
         font.letterSpacing: isNeon ? 2 : 0
         font.capitalization: isNeon || isTerminal ? Font.AllUppercase : Font.MixedCase
@@ -85,7 +86,11 @@ Rectangle {
 
     HoverHandler { id: hv; cursorShape: Qt.PointingHandCursor
                    onHoveredChanged: btn.hovered = hv.hovered }
+    // 按压微动效：按下去缩一点，松开弹回来（160ms 出头，不拖手）
+    scale: ma.pressed ? 0.94 : 1.0
+    Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
     MouseArea {
+        id: ma
         anchors.fill: parent; cursorShape: Qt.PointingHandCursor
         onClicked: btn.clicked()
     }

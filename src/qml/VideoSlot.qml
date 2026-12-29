@@ -21,6 +21,7 @@ Rectangle {
 
     readonly property bool paused: video.paused
     readonly property bool loaded: video.loaded
+    readonly property double speed: video.speed
     readonly property string lastError: video.lastError
     readonly property double position: video.position
     readonly property double duration: video.duration
@@ -238,7 +239,7 @@ Rectangle {
         text: !root.loaded ? "…" : "▮▮"
         color: Theme.ink
         opacity: 0.6
-        font.family: Theme.fontMono
+        font.family: Theme.symbolFont
         font.pixelSize: Math.max(14, Math.min(root.width, root.height) * 0.09)
     }
 
@@ -261,7 +262,7 @@ Rectangle {
             anchors.centerIn: parent
             text: "✕"
             color: closeHover.hovered ? Theme.bg : Theme.inkDim
-            font.family: Theme.fontMono
+            font.family: Theme.symbolFont
             font.pixelSize: Theme.fontSize
         }
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
@@ -331,6 +332,7 @@ Rectangle {
             // 播放/暂停（按主题换形态）
             ChromeBtn {
                 label: root.paused ? "▶" : "❚❚"
+                symbolGlyph: true
                 Layout.preferredWidth: 30
                 onClicked: { Sfx.play("toggle"); root.togglePlay() }
             }
@@ -353,6 +355,11 @@ Rectangle {
                     // 按鼠标移动的频率发 seek 就是「进度条很不丝滑」的来源。
                     // 松手才 seek 一次。
                     property real dragFrac: -1
+                    property real hoverX: -1                                  // 悬停位置（显示时间提示用）
+                    readonly property real hoverFrac: hoverX >= 0 && width > 0
+                        ? Math.max(0, Math.min(1, hoverX / width)) : -1
+                    readonly property real hoverTime: hoverFrac >= 0 && root.duration > 0
+                        ? hoverFrac * root.duration : -1
                     readonly property real shownFrac: dragFrac >= 0
                         ? dragFrac
                         : (root.duration > 0 ? Math.min(1, root.position / root.duration) : 0)
@@ -378,7 +385,11 @@ Rectangle {
                         hoverEnabled: true
                         function fracAt(px) { return Math.max(0, Math.min(1, px / miniTrack.width)) }
                         onPressed: function(m) { miniTrack.dragFrac = fracAt(m.x) }
-                        onPositionChanged: function(m) { if (pressed) miniTrack.dragFrac = fracAt(m.x) }
+                        onPositionChanged: function(m) {
+                            if (pressed) miniTrack.dragFrac = fracAt(m.x)
+                            miniTrack.hoverX = m.x
+                        }
+                        onExited: miniTrack.hoverX = -1
                         onReleased: function(m) {
                             var f = fracAt(m.x)
                             miniTrack.dragFrac = -1
@@ -386,6 +397,27 @@ Rectangle {
                                 root.seekTo(f * root.duration)
                         }
                         onCanceled: miniTrack.dragFrac = -1
+                    }
+                    // 悬停时间气泡（在进度条上方跟着鼠标走）
+                    Rectangle {
+                        visible: miniTrack.hoverTime >= 0
+                        x: Math.max(-4, Math.min(miniTrack.width - width + 4, miniTrack.hoverX - width / 2))
+                        y: -24
+                        width: hoverTimeLab.implicitWidth + 12
+                        height: 18
+                        radius: 3
+                        color: Theme.surface
+                        border.color: Theme.border
+                        border.width: 1
+                        z: 30
+                        Text {
+                            id: hoverTimeLab
+                            anchors.centerIn: parent
+                            text: root.fmt(miniTrack.hoverTime)
+                            color: Theme.ink
+                            font.family: Theme.fontMono
+                            font.pixelSize: Math.max(10, Theme.fontSize - 5)
+                        }
                     }
                 }
             }
@@ -401,6 +433,7 @@ Rectangle {
             Text {
                 text: App.muted ? "🔇" : "🔊"
                 color: App.muted ? Theme.danger : Theme.inkDim
+                font.family: Theme.emojiFont
                 font.pixelSize: Theme.fontSize
                 MouseArea {
                     anchors.fill: parent
@@ -424,6 +457,7 @@ Rectangle {
     function togglePlay() { video.togglePlay() }
     function play() { video.play() }
     function pause() { video.pause() }
+    function setSpeed(s) { video.setSpeed(s) }
     function seekTo(sec) {
         var d = video.duration
         video.seekTo(Math.max(0, (d > 0) ? Math.min(sec, d) : sec))

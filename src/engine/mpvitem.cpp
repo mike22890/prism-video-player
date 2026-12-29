@@ -278,6 +278,17 @@ void MpvItem::setRenderScale(int px)
     update();
 }
 
+void MpvItem::setSpeed(double s)
+{
+    const double ns = qBound(0.25, s, 4.0);
+    if (qFuzzyCompare(m_speed + 1.0, ns + 1.0))
+        return;
+    m_speed = ns;
+    emit speedChanged();
+    if (m_player)
+        m_player->setSpeed(ns);
+}
+
 // 窗口/布局每变一次几何就记一笔。渲染线程读这个时间戳判断「现在是不是在
 // 拖窗口」，用来跳过 mpv 渲染（见 MpvRenderer::render）。
 void MpvItem::geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry)
@@ -578,6 +589,14 @@ void MpvPlayer::setMuted(bool m)
     if (!m_mpv)
         return;
     mpv_set_property_string(m_mpv, "mute", m ? "yes" : "no");
+}
+
+void MpvPlayer::setSpeed(double s)
+{
+    if (!m_mpv)
+        return;
+    mpv_set_property(m_mpv, "speed", MPV_FORMAT_DOUBLE, &s);
+    qInfo("[VOLTA] speed=%.2f", s);
 }
 
 void MpvPlayer::setLoopMode(int mode)

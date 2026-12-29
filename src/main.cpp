@@ -13,6 +13,7 @@
 #include <QGuiApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
+#include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQuickStyle>
@@ -24,6 +25,7 @@
 #include <QFontDatabase>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QSettings>
 #include <QFile>
 #include <QLocalServer>
 #include <QLocalSocket>
@@ -115,6 +117,13 @@ int main(int argc, char *argv[])
     }
 
     QGuiApplication app(argc, argv);
+
+    // 显式给 CJK 指定回退字体：主题里的等宽/像素字体不含汉字，缺字形时 Qt 会在
+    // 整个系统字体库里扫一遍找能显示的（实测一次 2 秒，正好落在启动上）。
+    // 指定 Han 脚本的 fallback 族，缺字直接取它，不再全库扫描。
+#ifdef Q_OS_WIN
+    QFontDatabase::addApplicationFallbackFontFamily(QChar::Script_Han, QStringLiteral("Microsoft YaHei UI"));
+#endif
     app.setApplicationName("VOLTA");
     app.setOrganizationName("VOLTA");
     app.setApplicationVersion("0.1.0");
@@ -172,7 +181,23 @@ int main(int argc, char *argv[])
     QQuickStyle::setStyle("Basic");   // 不依赖系统原生风格，主题完全自控
 
     // ── 加载主题 ──────────────────────────────────────────────
+    // 直接读上次保存的主题（QSettings 的 view/themeIdx，和 QML 里 prefs 同一处）。
+    // 以前这里永远先加载 terminal 再让 QML 切到保存的主题：既闪一下，又让
+    // terminal 的 Consolas 先碰中文 → 触发 Qt 全库字体回退扫描（启动 +2 秒）。
     volta::ThemeTokens tokens;
+    QString startThemeId = QStringLiteral("terminal");
+    {
+        QSettings s;
+        s.beginGroup(QStringLiteral("view"));
+        const int savedIdx = s.value(QStringLiteral("themeIdx"), -1).toInt();
+        s.endGroup();
+        if (savedIdx >= 0) {
+            volta::ThemeBridge probe(tokens);
+            const QStringList ids = probe.availableThemes();
+            if (!ids.isEmpty())
+                startThemeId = ids.at(savedIdx % ids.size());
+        }
+    }
     bool themeOk = false;
     {
         const QStringList themeDirs = {
@@ -183,7 +208,7 @@ int main(int argc, char *argv[])
             QDir(QCoreApplication::applicationDirPath()).absoluteFilePath(QStringLiteral("themes"))
         };
         for (const QString &d : themeDirs) {
-            const QString p = QDir(d).absoluteFilePath(QStringLiteral("terminal/theme.json"));
+            const QString p = QDir(d).absoluteFilePath(startThemeId + QStringLiteral("/theme.json"));
             if (!QFile::exists(p))
                 continue;
             QString err;
@@ -221,6 +246,16 @@ int main(int argc, char *argv[])
     volta::WindowFrame windowFrame;
 
     QQmlApplicationEngine engine;
+
+    // 启动体检：每创建一个 QML 对象打一行 [+Nms]，找 QML 构建阶段的时间洞。
+    // 设 PRISM_PROFILE_QML=1 才打（默认安静，日志不膨胀）。
+    if (qEnvironmentVariableIsSet("PRISM_PROFILE_QML")) {
+        QObject::connect(&engine, &QQmlApplicationEngine::objectCreated, &app,
+                         [](QObject *obj, const QUrl &url) {
+            vlog(QStringLiteral("obj qml=%1 class=%2")
+                     .arg(url.fileName(), QString::fromLatin1(obj->metaObject()->className())));
+        });
+    }
 
     // QML 错误必须抓出来 —— 否则只有一句 "failed to load"，debug 地狱
     QObject::connect(
@@ -291,6 +326,61 @@ int main(int argc, char *argv[])
         startupFiles.append(QUrl::fromLocalFile(f));
 
     vlog(QStringLiteral("loading QML root..."));
+    {
+        // 启动体检：把「编译 QML」和「实例化对象树」分开计时（设 PRISM_PROFILE_QML=1）。
+        if (qEnvironmentVariableIsSet("PRISM_PROFILE_QML")) {
+            QElapsedTimer ct; ct.start();
+            const QByteArray pf = qgetenv("PRISM_PROBE_FILE");
+            const QUrl pu = pf.isEmpty() ? QUrl(QStringLiteral("qrc:/qml/Main.qml"))
+                                         : QUrl::fromLocalFile(QString::fromLocal8Bit(pf));
+            QQmlComponent probe(&engine, pu);
+            vlog(QStringLiteral("PROBE compile Main.qml: %1ms status=%2")
+                     .arg(ct.elapsed()).arg(probe.status() == QQmlComponent::Ready ? "ready" : "notready"));
+            if (probe.status() != QQmlComponent::Ready)
+                vlog(QStringLiteral("PROBE err: %1").arg(probe.errorString().left(400).replace('\n', ' ')));
+            ct.restart();
+            QObject *o = probe.create(engine.rootContext());
+            vlog(QStringLiteral("PROBE create root: %1ms obj=%2")
+                     .arg(ct.elapsed()).arg(o ? o->metaObject()->className() : "null"));
+            delete o;
+            if (qEnvironmentVariableIsSet("PRISM_PROBE_MINI")) {
+                struct Mini { const char *name; const char *qml; };
+                const Mini mins[] = {
+                    {"window", "import QtQuick\nApplicationWindow { visible:false }"},
+                    {"controls", "import QtQuick\nimport QtQuick.Controls\nApplicationWindow { visible:false }"},
+                    {"dialogs", "import QtQuick\nimport QtQuick.Controls\nimport QtQuick.Dialogs\nApplicationWindow { visible:false; FileDialog{ id:d } }"},
+                    {"multimedia", "import QtQuick\nimport QtQuick.Controls\nimport QtMultimedia\nApplicationWindow { visible:false; SoundEffect{ id:s } }"},
+                    {"settings", "import QtQuick\nimport Qt.labs.settings 1.1\nApplicationWindow { visible:false; Settings{ property int x: 1 } }"},
+                    {"layouts", "import QtQuick\nimport QtQuick.Layouts\nimport QtQuick.Controls\nApplicationWindow { visible:false; RowLayout { } }"}
+                };
+                for (const Mini &m : mins) {
+                    QElapsedTimer mt; mt.start();
+                    QQmlComponent mc(&engine);
+                    mc.setData(QByteArray(m.qml), QUrl(QStringLiteral("qrc:/qml/__probe.qml")));
+                    const qint64 tc = mt.elapsed();
+                    QObject *mo = mc.create(engine.rootContext());
+                    vlog(QStringLiteral("MINI %1 compile=%2ms create=%3ms ok=%4")
+                             .arg(QLatin1String(m.name)).arg(tc).arg(mt.elapsed() - tc)
+                             .arg(mo ? "1" : mc.errorString().left(120).replace('\n',' ')));
+                    delete mo;
+                }
+            }
+            if (qEnvironmentVariableIsSet("PRISM_PROBE_SUB")) {
+                for (const char *f : {"Shell.qml", "PlaylistPanel.qml", "TransportBar.qml",
+                                      "VideoSlot.qml", "ThemeBackdrop.qml"}) {
+                    ct.restart();
+                    QQmlComponent sc(&engine, QUrl(QStringLiteral("qrc:/qml/") + QLatin1String(f)));
+                    const qint64 tc = ct.elapsed();
+                    ct.restart();
+                    QObject *so = sc.create(engine.rootContext());
+                    vlog(QStringLiteral("PROBE %1 compile=%2ms create=%3ms ok=%4")
+                             .arg(QLatin1String(f)).arg(tc).arg(ct.elapsed())
+                             .arg(so ? "1" : sc.errorString()));
+                    delete so;
+                }
+            }
+        }
+    }
     engine.load(QUrl(QStringLiteral("qrc:/qml/Main.qml")));
     if (engine.rootObjects().isEmpty()) {
         vlog(QStringLiteral("FAILED to load QML root"));

@@ -52,8 +52,11 @@ bash build.sh
 | `T` / `S` | Cycle theme / video shader |
 | `A` | Toggle Ambilight |
 | `O` / `Ctrl+O` | Open file |
+| `/` | Focus the list filter box (type to filter queue / library live) |
+| `[` / `]` / `0` | Speed -0.1× / +0.1× / back to 1× (focused cell) |
+| `?` / `F1` | Shortcut help overlay; `Esc` closes it |
 
-Click a cell to focus it; the transport bar at its bottom takes over. Double-click a playlist item to add a new cell instead of replacing the current one.
+Click a cell to focus it; the transport bar at its bottom takes over. Double-click a playlist item to add a new cell instead of replacing the current one. Hover the seek bar for a time preview.
 
 ## Themes
 
@@ -64,7 +67,7 @@ Each theme is a directory under `themes/` with a `theme.json` and five WAV files
 | Dark Silence (`default`) | Aurora curtains and stars, blue accent, calm | Microsoft YaHei UI |
 | Determination (`determination`) | Black field, red pixel heart, particle convergence | SimHei |
 | Synthwave (`synthwave`) | Striped sunset, neon perspective grid, glow | Noto Sans SC |
-| Phosphor Terminal (`terminal`) | Falling glyphs, scanlines, vignette | Consolas |
+| Phosphor Terminal (`terminal`) | Falling glyphs, scanlines, vignette | NSimSun |
 | 8-bit NES (`nes`) | Pixel clouds, hard edges, zero gradients | SimSun |
 | Game Boy (`gameboy`) | Four-tone green LCD, dot matrix, scanlines | FangSong |
 | Blue Luna (`winxp`) | Asymmetric green hills, soft clouds | DengXian |

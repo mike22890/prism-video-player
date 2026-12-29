@@ -526,7 +526,10 @@ void AppController::rebuildTr()
         {QStringLiteral("msg.queued"), QStringLiteral("队列里的都放上来了")},
         {QStringLiteral("sort.name"), QStringLiteral("按名称")},
         {QStringLiteral("sort.mtime"), QStringLiteral("按修改时间")},
-        {QStringLiteral("sort.ctime"), QStringLiteral("按创建时间")}
+        {QStringLiteral("sort.ctime"), QStringLiteral("按创建时间")},
+        {QStringLiteral("search.placeholder"), QStringLiteral("筛选… 按 / 聚焦")},
+        {QStringLiteral("search.empty"), QStringLiteral("没有匹配的条目")},
+        {QStringLiteral("help.title"), QStringLiteral("快捷键")}
     };
     static const QVariantMap en = {
         {QStringLiteral("app.title"), QStringLiteral("Prism — Multi-View Player")},
@@ -572,7 +575,10 @@ void AppController::rebuildTr()
         {QStringLiteral("msg.queued"), QStringLiteral("All queued items loaded")},
         {QStringLiteral("sort.name"), QStringLiteral("Name")},
         {QStringLiteral("sort.mtime"), QStringLiteral("Modified")},
-        {QStringLiteral("sort.ctime"), QStringLiteral("Created")}
+        {QStringLiteral("sort.ctime"), QStringLiteral("Created")},
+        {QStringLiteral("search.placeholder"), QStringLiteral("Filter…  (/ to focus)")},
+        {QStringLiteral("search.empty"), QStringLiteral("No matching items")},
+        {QStringLiteral("help.title"), QStringLiteral("Shortcuts")}
     };
     m_tr = (m_language == QStringLiteral("en")) ? en : zh;
     if (QSet<QString>(zh.keyBegin(), zh.keyEnd()) != QSet<QString>(en.keyBegin(), en.keyEnd()))

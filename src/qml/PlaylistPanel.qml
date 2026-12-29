@@ -18,6 +18,26 @@ Rectangle {
     property int mode: 0        // 0 = 队列(网格里正在放的), 1 = 库(全部文件)
     onModeChanged: console.log("VOLTA mode=" + mode + " lib=" + App.library.length)
     property var queueModel: []
+    property string filterText: ""
+    readonly property bool hasFilter: filterText !== ""
+    readonly property bool searchFocused: searchInput.activeFocus
+    function focusSearch() { searchInput.forceActiveFocus() }
+    function clearFilter() { filterText = "" }
+    // 筛选后的列表：队列模式和库模式都走这一口。
+    // 依赖 root.queueModel / librarySorted / filterText 三个，输入时实时过滤。
+    readonly property var filteredModel: {
+        var src = root.mode === 0 ? root.queueModel : root.librarySorted
+        var q = root.filterText.trim().toLowerCase()
+        if (q === "") return src
+        var out = []
+        for (var i = 0; i < src.length; ++i) {
+            var it = src[i]
+            if (!it) continue
+            var n = String(it.n || "").toLowerCase()
+            if (n.indexOf(q) >= 0) out.push(it)
+        }
+        return out
+    }
     property int sortMode: 0     // 0=名称 1=修改时间 2=创建时间
     // 排序是「看得见的逻辑」，日志里得留一条 —— 不然验的时候只能靠眼睛猜
     onSortModeChanged: console.log("VOLTA sort=" + sortMode + " first="
@@ -85,7 +105,7 @@ Rectangle {
                 ChromeBtn {
                     visible: root.mode === 1
                     label: (root.sortMode === 0 ? App.tr["sort.name"]
-                           : (root.sortMode === 1 ? App.tr["sort.mtime"] : App.tr["sort.ctime"])) + " ▾"
+                           : (root.sortMode === 1 ? App.tr["sort.mtime"] : App.tr["sort.ctime"])) + " ▼"
                     active: true
                     onClicked: { Sfx.play("toggle"); root.sortMode = (root.sortMode + 1) % 3 }
                 }
@@ -108,8 +128,12 @@ Rectangle {
                 width: Math.min(implicitWidth, parent.width - 240)
                 horizontalAlignment: Text.AlignRight
                 text: root.mode === 0
-                      ? App.tr["status.playing"].replace("%1", root.queueModel.length)
-                      : App.tr["status.all"].replace("%1", App.library.length)
+                      ? App.tr["status.playing"].replace("%1", root.hasFilter
+                            ? root.filteredModel.length + " / " + root.queueModel.length
+                            : root.queueModel.length)
+                      : App.tr["status.all"].replace("%1", root.hasFilter
+                            ? root.filteredModel.length + " / " + App.library.length
+                            : App.library.length)
                 color: Theme.inkDim
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fontSize
@@ -122,6 +146,69 @@ Rectangle {
             Layout.preferredHeight: 1
             color: Theme.border
             opacity: 0.5
+        }
+
+        // ── 搜索 / 筛选框（键盘 / 聚焦，或 Ctrl+F）──
+        Rectangle {
+            id: searchBox
+            Layout.fillWidth: true
+            Layout.preferredHeight: 30
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
+            Layout.topMargin: 6
+            Layout.bottomMargin: 4
+            color: Theme.surfaceAlt
+            radius: Theme.radiusInput
+            border.width: 1
+            border.color: searchInput.activeFocus ? Theme.accent : Theme.border
+
+            TextInput {
+                id: searchInput
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.leftMargin: 8
+                anchors.rightMargin: 24
+                color: Theme.ink
+                selectionColor: Theme.accent
+                selectedTextColor: Theme.bg
+                font.family: Theme.fontFamily
+                font.pixelSize: Math.max(11, Theme.fontSize - 3)
+                clip: true
+                text: root.filterText
+                onTextChanged: root.filterText = text
+                Keys.onEscapePressed: {
+                    if (root.filterText !== "") root.filterText = ""
+                    else searchInput.focus = false
+                }
+            }
+            Text {
+                anchors.left: parent.left
+                anchors.leftMargin: 8
+                anchors.verticalCenter: parent.verticalCenter
+                visible: root.filterText === ""
+                text: App.tr["search.placeholder"]
+                color: Theme.inkDim
+                opacity: 0.55
+                font.family: Theme.fontFamily
+                font.pixelSize: Math.max(11, Theme.fontSize - 3)
+            }
+            Text {
+                anchors.right: parent.right
+                anchors.rightMargin: 8
+                anchors.verticalCenter: parent.verticalCenter
+                visible: root.filterText !== ""
+                text: "✕"
+                color: clearHover.hovered ? Theme.ink : Theme.inkDim
+                font.family: Theme.symbolFont
+                font.pixelSize: 12
+                HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
+                MouseArea {
+                    anchors.fill: parent
+                    anchors.margins: -6
+                    onClicked: { root.filterText = ""; searchInput.forceActiveFocus() }
+                }
+            }
         }
 
         Text {
@@ -138,13 +225,28 @@ Rectangle {
             font.pixelSize: Theme.fontSize
         }
 
+        // 筛选无命中：不显示「拖入视频」那种首个空态提示，单独一条
+        Text {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.alignment: Qt.AlignHCenter | Qt.AlignVCenter
+            visible: root.hasFilter && (root.mode === 0 ? root.queueModel.length : App.library.length) > 0
+                     && root.filteredModel.length === 0
+            text: App.tr["search.empty"]
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            color: Theme.inkDim
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.fontSize
+        }
+
         ListView {
             id: list
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
             visible: root.mode === 0 ? root.queueModel.length > 0 : App.library.length > 0
-            model: root.mode === 0 ? root.queueModel : root.librarySorted
+            model: root.filteredModel
             spacing: 2
             topMargin: 6
             bottomMargin: 6
@@ -336,7 +438,7 @@ Rectangle {
                             visible: thumb === "" || parent.children[0].status !== Image.Ready
                             text: isCurrent ? "▶" : (index + 1)
                             color: isCurrent ? Theme.accent : Theme.inkDim
-                            font.family: Theme.fontMono
+                            font.family: isCurrent ? Theme.symbolFont : Theme.fontMono
                             font.pixelSize: Theme.fontSize
                         }
                     }

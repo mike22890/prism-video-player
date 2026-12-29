@@ -64,6 +64,9 @@ ApplicationWindow {
     }
 
     readonly property bool isFullScreen: WindowCtl.fullScreen
+    // 搜索框正在输入时，所有单键快捷键让路（否则打 "/" "t" "b" 直接触发播放器动作）
+    readonly property bool typing: listPanel.searchFocused
+    property bool helpOpen: false
     // 正在拖/拉窗口边框（WM_ENTERSIZEMOVE..WM_EXITSIZEMOVE）。拖动期间装饰动画
     // 一律停 —— 每一帧动画都要一次 present，而一次 present 就是 12~15ms；
     // 它和「跟手」抢的是同一个 vsync，抢输了窗口就掉到鼠标后面。
@@ -306,6 +309,50 @@ ApplicationWindow {
                                           ? "off" : shaderProfiles[shaderIdx]))
     }
 
+    // ── 播放速度（只作用于焦点格；每格各自记自己的倍率）──
+    function changeSpeed(delta) {
+        var s = win.focusedSlot
+        if (!s) return
+        var cur = s.speed > 0 ? s.speed : 1.0
+        var next = Math.round((cur + delta) * 100) / 100
+        next = Math.max(0.25, Math.min(4.0, next))
+        if (next === cur) return
+        s.setSpeed(next)
+        toast((App.language === "en" ? "Speed " : "速度 ") + next + "×")
+    }
+    function resetSpeed() {
+        var s = win.focusedSlot
+        if (!s) return
+        s.setSpeed(1.0)
+        toast(App.language === "en" ? "Speed 1×" : "速度 1×")
+    }
+
+    // 快捷键帮助浮层的数据
+    readonly property var helpRows: {
+        var en = App.language === "en"
+        return [
+            ["Space",        en ? "Play / Pause" : "播放 / 暂停"],
+            ["Left · Right", en ? "Seek -5s / +5s (Shift: ±30s)" : "后退 / 前进 5 秒（Shift：30 秒）"],
+            ["Up · Down",    en ? "Volume ±5" : "音量 ±5"],
+            ["M",            en ? "Mute" : "静音"],
+            ["F",            en ? "Solo current slot" : "独占当前格"],
+            ["1 2 3 4",      en ? "Focus slot N" : "焦点切到第 N 格"],
+            ["G",            en ? "Add / cycle slot" : "加一格（循环）"],
+            ["D",            en ? "Close last slot" : "关掉最后一格"],
+            ["L",            en ? "Loop mode" : "循环模式"],
+            ["B",            en ? "A-B loop" : "A-B 循环"],
+            ["T",            en ? "Next theme" : "下一个主题"],
+            ["S",            en ? "Next video shader" : "下一个视频着色器"],
+            ["A",            en ? "Ambient light" : "环境光开关"],
+            ["F11",          en ? "Fullscreen" : "全屏"],
+            ["O",            en ? "Open file" : "打开文件"],
+            ["/",            en ? "Filter list" : "筛选列表"],
+            ["[ · ] · 0",    en ? "Speed -0.1 / +0.1 / reset" : "减速 / 加速 0.1× / 归 1×"],
+            ["? · F1",       en ? "This help" : "这个帮助"],
+            ["Esc",          en ? "Close help / clear filter / exit fullscreen" : "关帮助 / 清筛选 / 退全屏或独占"]
+        ]
+    }
+
     // ── 提示条 ───────────────────────────────────────────────
     property string toastText: ""
     function toast(t) { toastText = t; toastTimer.restart() }
@@ -425,6 +472,8 @@ ApplicationWindow {
                 if (args[a].indexOf("--shot=") === 0) shotName = args[a]
                 if (args[a] === "--fs") wantFullScreen = true
                 if (args[a].indexOf("--theme=") === 0) forceTheme = args[a].substring(8)
+                if (args[a] === "--help") win.helpOpen = true
+                if (args[a].indexOf("--filter=") === 0) listPanel.filterText = args[a].substring(9)
             }
         } catch (e) {}
         // 命令行指定主题（验收入口）：覆盖 prefs，强制加载并同步索引
@@ -523,26 +572,33 @@ ApplicationWindow {
     }
 
     // ── 键盘 ────────────────────────────────────────────────
-    Shortcut { sequences: [StandardKey.Open, "Ctrl+O", "O"]; onActivated: win.openDialogNow() }
-    Shortcut { sequence: "Space"; onActivated: { Sfx.play("toggle"); if (win.focusedSlot) win.focusedSlot.togglePlay() } }
-    Shortcut { sequence: "Right"; onActivated: { Sfx.play("tap"); if (win.focusedSlot) win.focusedSlot.seekRelative(5) } }
-    Shortcut { sequence: "Shift+Right"; onActivated: if (win.focusedSlot) win.focusedSlot.seekRelative(30) }
-    Shortcut { sequence: "Left"; onActivated: { Sfx.play("tap"); if (win.focusedSlot) win.focusedSlot.seekRelative(-5) } }
-    Shortcut { sequence: "Shift+Left"; onActivated: if (win.focusedSlot) win.focusedSlot.seekRelative(-30) }
-    Shortcut { sequence: "Up"; onActivated: App.volume = Math.min(100, App.volume + 5) }
-    Shortcut { sequence: "Down"; onActivated: App.volume = Math.max(0, App.volume - 5) }
-    Shortcut { sequence: "M"; onActivated: { Sfx.play("toggle"); App.muted = !App.muted; toast(App.muted ? "静音" : "取消静音") } }
-    Shortcut { sequence: "F"; onActivated: win.toggleSolo(win.focusSlotId) }
+    Shortcut { sequences: [StandardKey.Open, "Ctrl+O", "O"]; enabled: !win.typing; onActivated: win.openDialogNow() }
+    Shortcut { sequence: "Space"; enabled: !win.typing; onActivated: { Sfx.play("toggle"); if (win.focusedSlot) win.focusedSlot.togglePlay() } }
+    Shortcut { sequence: "Right"; enabled: !win.typing; onActivated: { Sfx.play("tap"); if (win.focusedSlot) win.focusedSlot.seekRelative(5) } }
+    Shortcut { sequence: "Shift+Right"; enabled: !win.typing; onActivated: if (win.focusedSlot) win.focusedSlot.seekRelative(30) }
+    Shortcut { sequence: "Left"; enabled: !win.typing; onActivated: { Sfx.play("tap"); if (win.focusedSlot) win.focusedSlot.seekRelative(-5) } }
+    Shortcut { sequence: "Shift+Left"; enabled: !win.typing; onActivated: if (win.focusedSlot) win.focusedSlot.seekRelative(-30) }
+    Shortcut { sequence: "Up"; enabled: !win.typing; onActivated: App.volume = Math.min(100, App.volume + 5) }
+    Shortcut { sequence: "Down"; enabled: !win.typing; onActivated: App.volume = Math.max(0, App.volume - 5) }
+    Shortcut { sequence: "M"; enabled: !win.typing; onActivated: { Sfx.play("toggle"); App.muted = !App.muted; toast(App.muted ? "静音" : "取消静音") } }
+    Shortcut { sequence: "F"; enabled: !win.typing; onActivated: win.toggleSolo(win.focusSlotId) }
     Shortcut { sequence: "F11"; onActivated: { Sfx.play("toggle"); win.toggleFullScreen() } }
-    Shortcut { sequence: "T"; onActivated: win.cycleTheme() }
-    Shortcut { sequence: "S"; onActivated: win.cycleShader() }
-    Shortcut { sequence: "A"; onActivated: { App.ambientLight = !App.ambientLight; win.toast(App.ambientLight ? "环境光：开" : "环境光：关") } }
-    Shortcut { sequence: "G"; onActivated: { Sfx.play("toggle"); win.cycleGridCount() } }
-    Shortcut { sequence: "D"; onActivated: { Sfx.play("toggle"); win.removeLastSlot() } }
+    Shortcut { sequence: "T"; enabled: !win.typing; onActivated: win.cycleTheme() }
+    Shortcut { sequence: "S"; enabled: !win.typing; onActivated: win.cycleShader() }
+    Shortcut { sequence: "A"; enabled: !win.typing; onActivated: { App.ambientLight = !App.ambientLight; win.toast(App.ambientLight ? "环境光：开" : "环境光：关") } }
+    Shortcut { sequence: "G"; enabled: !win.typing; onActivated: { Sfx.play("toggle"); win.cycleGridCount() } }
+    Shortcut { sequence: "D"; enabled: !win.typing; onActivated: { Sfx.play("toggle"); win.removeLastSlot() } }
     // 循环 / A-B 的键盘口子：按钮在底栏，位置会随文字宽度漂，
     // 键盘是唯一稳定的入口（顺手也给用户用）。
-    Shortcut { sequence: "L"; onActivated: { Sfx.play("toggle"); bar.cycleLoop() } }
-    Shortcut { sequence: "B"; onActivated: { Sfx.play("toggle"); bar.markAb() } }
+    Shortcut { sequence: "L"; enabled: !win.typing; onActivated: { Sfx.play("toggle"); bar.cycleLoop() } }
+    Shortcut { sequence: "B"; enabled: !win.typing; onActivated: { Sfx.play("toggle"); bar.markAb() } }
+    // 列表筛选 + 速度 + 帮助
+    Shortcut { sequence: "/"; enabled: !win.typing; onActivated: listPanel.focusSearch() }
+    Shortcut { sequence: "["; enabled: !win.typing; onActivated: win.changeSpeed(-0.1) }
+    Shortcut { sequence: "]"; enabled: !win.typing; onActivated: win.changeSpeed(0.1) }
+    Shortcut { sequence: "0"; enabled: !win.typing; onActivated: win.resetSpeed() }
+    Shortcut { sequence: "?"; enabled: !win.typing; onActivated: win.helpOpen = !win.helpOpen }
+    Shortcut { sequence: "F1"; enabled: !win.typing; onActivated: win.helpOpen = !win.helpOpen }
     // 调试用：F12 把整个窗口抓成 PNG（Qt 自己的 grabToImage，走 QQuick 渲染路径）。
     // 为什么需要：屏幕截图走 BitBlt/PrintWindow 对 GL 合成窗口只会吐旧帧，
     // 验收要看到「这一帧」只能让程序自己渲染一张。文件落在当前工作目录。
@@ -562,16 +618,19 @@ ApplicationWindow {
     }
     Shortcut {
         sequences: ["Esc", "Backspace"]
+        enabled: !win.typing
         onActivated: {
             console.log("VOLTA esc: fullscreen=" + WindowCtl.fullScreen + " view=" + win.viewMode)
+            if (win.helpOpen) { win.helpOpen = false; return }
+            if (listPanel.hasFilter) { listPanel.clearFilter(); return }
             if (WindowCtl.fullScreen) win.toggleFullScreen()
             else win.exitSolo()
         }
     }
-    Shortcut { sequence: "1"; onActivated: { Sfx.play("nav"); win.focusSlot(0) } }
-    Shortcut { sequence: "2"; onActivated: { Sfx.play("nav"); win.focusSlot(1) } }
-    Shortcut { sequence: "3"; onActivated: { Sfx.play("nav"); win.focusSlot(2) } }
-    Shortcut { sequence: "4"; onActivated: { Sfx.play("nav"); win.focusSlot(3) } }
+    Shortcut { sequence: "1"; enabled: !win.typing; onActivated: { Sfx.play("nav"); win.focusSlot(0) } }
+    Shortcut { sequence: "2"; enabled: !win.typing; onActivated: { Sfx.play("nav"); win.focusSlot(1) } }
+    Shortcut { sequence: "3"; enabled: !win.typing; onActivated: { Sfx.play("nav"); win.focusSlot(2) } }
+    Shortcut { sequence: "4"; enabled: !win.typing; onActivated: { Sfx.play("nav"); win.focusSlot(3) } }
 
     // 主题背景装饰 + 主内容，包在一个 Item 里：既是真实渲染层级，也能被 grabToImage
     // 一次抓全（backdrop 在底，rootCol 在上），不再出现「抓 rootCol 看不到背景」的自欺。
@@ -768,6 +827,86 @@ ApplicationWindow {
             }
         }
     }
+    // ── 快捷键帮助浮层（? / F1，Esc 关闭）────────────────────────
+    Item {
+        id: helpOverlay
+        anchors.fill: parent
+        z: 1500
+        visible: win.helpOpen
+        opacity: win.helpOpen ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+
+        Rectangle {
+            anchors.fill: parent
+            color: "#000000"
+            opacity: 0.55
+            MouseArea { anchors.fill: parent; onClicked: win.helpOpen = false }
+        }
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: Math.min(640, parent.width - 64)
+            height: Math.min(helpCol.implicitHeight + 48, parent.height - 64)
+            color: Theme.surface
+            radius: Theme.radiusPanel
+            border.color: Theme.accent
+            border.width: 1
+            opacity: 0.98
+            // 吃掉面板上的点击，别穿到底下的遮罩把帮助关了
+            MouseArea { anchors.fill: parent }
+
+            ColumnLayout {
+                id: helpCol
+                anchors.fill: parent
+                anchors.margins: 22
+                spacing: 8
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Text {
+                        text: App.tr["help.title"]
+                        color: Theme.ink
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fontSize + 2
+                        font.bold: true
+                    }
+                    Item { Layout.fillWidth: true }
+                    Text {
+                        text: "? / F1 / Esc"
+                        color: Theme.inkDim
+                        font.family: Theme.fontMono
+                        font.pixelSize: 11
+                    }
+                }
+                Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border; opacity: 0.6 }
+
+                Repeater {
+                    model: win.helpRows
+                    delegate: RowLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        spacing: 14
+                        Text {
+                            text: modelData[0]
+                            color: Theme.accent
+                            font.family: Theme.fontMono
+                            font.pixelSize: Math.max(11, Theme.fontSize - 3)
+                            Layout.preferredWidth: 110
+                        }
+                        Text {
+                            text: modelData[1]
+                            color: Theme.ink
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Math.max(11, Theme.fontSize - 3)
+                            Layout.fillWidth: true
+                            elide: Text.ElideRight
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     }  // appRoot
 
     // ── 主题切换转场：发光扫描线从上扫到下 ─────────────────

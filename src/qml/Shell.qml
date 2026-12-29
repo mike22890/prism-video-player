@@ -139,7 +139,7 @@ Rectangle {
                             color: wh.hovered ? (modelData.bid === "close" ? "#ffffff" : Theme.ink)
                                               : Theme.inkDim
                             opacity: wh.hovered ? 1 : 0.6
-                            font.family: Theme.fontMono
+                            font.family: Theme.symbolFont
                             font.pixelSize: modelData.bid === "close" ? 13 : 15
                         }
                     }

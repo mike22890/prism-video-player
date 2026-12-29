@@ -48,6 +48,7 @@ class MpvItem : public QQuickFramebufferObject {
     Q_PROPERTY(int videoHeight READ videoHeight NOTIFY videoSizeChanged)
     Q_PROPERTY(int qualityTier READ qualityTier WRITE setQualityTier NOTIFY qualityTierChanged)
     Q_PROPERTY(int renderScale READ renderScale WRITE setRenderScale NOTIFY renderScaleChanged)
+    Q_PROPERTY(double speed READ speed NOTIFY speedChanged)   // 写入走 Q_INVOKABLE setSpeed()，跟 setVolume 同一套路
 
 public:
     explicit MpvItem(QQuickItem *parent = nullptr);
@@ -71,6 +72,9 @@ public:
     // 渲染长边像素：0=自动(跟随item)；>0=固定(独占时给足清晰度)
     int renderScale() const { return m_renderScale; }
     void setRenderScale(int px);
+    // 播放速度倍率（1.0 原速；0.25–4.0）。mpv 的 speed 属性，换片保持。
+    double speed() const { return m_speed; }
+    Q_INVOKABLE void setSpeed(double s);
 
     // QQuickFramebufferObject
     QQuickFramebufferObject::Renderer *createRenderer() const override;
@@ -145,6 +149,7 @@ signals:
     void videoHeightChanged();
     void qualityTierChanged();
     void renderScaleChanged();
+    void speedChanged();
     void volumeChanged();
     void mutedChanged();
     void abLoopChanged();
@@ -168,6 +173,7 @@ private:
     int m_videoHeight = 0;
     int m_qualityTier = 1;
     int m_renderScale = 0;
+    double m_speed = 1.0;
     double m_volume = 100.0;
     bool m_muted = false;
     double m_abA = -1.0;
@@ -193,6 +199,7 @@ public:
     void setAbLoop(double a, double b);
     void setVolume(double v);
     void setMuted(bool m);
+    void setSpeed(double s);
     void setLoopMode(int mode);   // 0=off 1=file 2=playlist
     void setShaderProfile(const QString &name);
     void setQualityTier(int tier);

@@ -32,6 +32,9 @@ class ThemeBridge : public QObject {
     Q_PROPERTY(QString success READ success NOTIFY tokensChanged)
     Q_PROPERTY(QString fontFamily READ fontFamily NOTIFY tokensChanged)
     Q_PROPERTY(QString fontMono READ fontMono NOTIFY tokensChanged)
+    // 符号/图标字统一走 Symbol 字体：缺字形时 Qt 要全库扫字体回退，实测一次性 2.5 秒
+    Q_PROPERTY(QString symbolFont READ symbolFont NOTIFY tokensChanged)
+    Q_PROPERTY(QString emojiFont READ emojiFont NOTIFY tokensChanged)
     Q_PROPERTY(int fontSize READ fontSize NOTIFY tokensChanged)
     Q_PROPERTY(int radiusPanel READ radiusPanel NOTIFY tokensChanged)
     Q_PROPERTY(int radiusButton READ radiusButton NOTIFY tokensChanged)
@@ -102,6 +105,13 @@ public:
     QString success() const { return m_t.success; }
     QString fontFamily() const { return m_t.fontFamily; }
     QString fontMono() const { return m_t.fontMono; }
+#ifdef Q_OS_WIN
+    QString symbolFont() const { return QStringLiteral("Segoe UI Symbol"); }
+    QString emojiFont() const { return QStringLiteral("Segoe UI Emoji"); }
+#else
+    QString symbolFont() const { return m_t.fontMono; }
+    QString emojiFont() const { return m_t.fontFamily; }
+#endif
     int fontSize() const { return m_t.fontSize; }
     int radiusPanel() const { return m_t.radiusPanel; }
     int radiusButton() const { return m_t.radiusButton; }
