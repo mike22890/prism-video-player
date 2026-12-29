@@ -465,6 +465,7 @@ Rectangle {
                                         color: Theme.accent
                                         transformOrigin: Item.Bottom
                                         SequentialAnimation on scale {
+                                            running: !WindowCtl.resizing
                                             loops: Animation.Infinite
                                             PauseAnimation { duration: index * 100 }
                                             NumberAnimation { from: 0.35; to: 1.0; duration: 300; easing.type: Easing.InOutSine }
@@ -490,6 +491,7 @@ Rectangle {
                                     color: Theme.accent
                                     transformOrigin: Item.Bottom
                                     SequentialAnimation on scale {
+                                        running: !WindowCtl.resizing
                                         loops: Animation.Infinite
                                         PauseAnimation { duration: index * 100 }
                                         NumberAnimation { from: 0.3; to: 1.0; duration: 300; easing.type: Easing.InOutSine }

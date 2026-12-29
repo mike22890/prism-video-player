@@ -140,6 +140,10 @@ ApplicationWindow {
     function addToGrid(index) {
         if (index < 0) return
         console.log("VOLTA addToGrid index=" + index + " gridBefore=" + gridCount)
+        if (gridCount >= 4) {               // 硬上限：界面只有 4 个格子
+            toast(App.tr["msg.maxSlots"])
+            return
+        }
         if (gridCount >= App.playlistCount) {
             toast(App.tr["msg.queued"])
             return
@@ -227,10 +231,10 @@ ApplicationWindow {
     }
 
     function cycleGridCount() {
-        if (gridCount >= Math.min(9, App.playlistCount)) {
+        // 硬上限 4：网格只有 4 个 VideoSlot，超过就回到单格
+        if (gridCount >= 4) {
             slotIdx = [-1, -1, -1, -1]
             gridCount = 1
-            trimSlotRefs(1)
             focusSlot(0)
             toast(App.tr["toast.backSingle"])
         } else {
@@ -774,6 +778,7 @@ ApplicationWindow {
 
                         onSlotFocused: win.focusSlot(0)
                         onSlotDoubleClicked: win.toggleSolo(0)
+                        onCloseRequested: win.removeSlot(0)
                         onPlaybackEnded: function(id) { win.onSlotEnded(id) }
                         onHint: function(t) { win.toast("SLOT 1 · " + t) }
                     }
@@ -916,6 +921,7 @@ ApplicationWindow {
             border.color: Theme.accent
             border.width: 2
             SequentialAnimation on border.width {
+                running: dropArea.dragActive && !win.windowResizing
                 loops: Animation.Infinite
                 NumberAnimation { from: 2; to: 5; duration: 650; easing.type: Easing.InOutSine }
                 NumberAnimation { from: 5; to: 2; duration: 650; easing.type: Easing.InOutSine }

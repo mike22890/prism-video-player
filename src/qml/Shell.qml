@@ -98,6 +98,7 @@ Rectangle {
                             color: Theme.success
                             transformOrigin: Item.Bottom
                             SequentialAnimation on scale {
+                                running: !WindowCtl.resizing
                                 loops: Animation.Infinite
                                 PauseAnimation { duration: index * 110 }
                                 NumberAnimation { from: 0.35; to: 1.0; duration: 320; easing.type: Easing.InOutSine }

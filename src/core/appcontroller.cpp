@@ -546,6 +546,7 @@ void AppController::rebuildTr()
         {QStringLiteral("sort.ctime"), QStringLiteral("按创建时间")},
         {QStringLiteral("search.placeholder"), QStringLiteral("筛选… 按 / 聚焦")},
         {QStringLiteral("search.empty"), QStringLiteral("没有匹配的条目")},
+        {QStringLiteral("msg.maxSlots"), QStringLiteral("最多 4 格")},
         {QStringLiteral("help.title"), QStringLiteral("快捷键")}
     };
     static const QVariantMap en = {
@@ -595,6 +596,7 @@ void AppController::rebuildTr()
         {QStringLiteral("sort.ctime"), QStringLiteral("Created")},
         {QStringLiteral("search.placeholder"), QStringLiteral("Filter…  (/ to focus)")},
         {QStringLiteral("search.empty"), QStringLiteral("No matching items")},
+        {QStringLiteral("msg.maxSlots"), QStringLiteral("4 cells max")},
         {QStringLiteral("help.title"), QStringLiteral("Shortcuts")}
     };
     m_tr = (m_language == QStringLiteral("en")) ? en : zh;

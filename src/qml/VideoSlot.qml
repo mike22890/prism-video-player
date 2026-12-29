@@ -116,7 +116,7 @@ Rectangle {
         ShaderEffect {
             id: ambient
             anchors.fill: parent
-            visible: root.focused && root.source !== "" && root.loaded && App.ambientLight
+            visible: root.focused && root.source !== "" && root.loaded && App.ambientLight && !WindowCtl.resizing
             z: -1                            // 在视频后面
             property var source: videoSrc
             property real uTime: 0
@@ -198,7 +198,7 @@ Rectangle {
                 GradientStop { position: 1.0; color: "transparent" }
             }
             SequentialAnimation on y {
-                running: fxLayer.visible
+                running: fxLayer.visible && !WindowCtl.resizing
                 loops: Animation.Infinite
                 NumberAnimation {
                     from: -rollBand.height
@@ -214,7 +214,7 @@ Rectangle {
             color: "black"
             opacity: 0
             SequentialAnimation on opacity {
-                running: fxLayer.visible
+                running: fxLayer.visible && !WindowCtl.resizing
                 loops: Animation.Infinite
                 NumberAnimation { to: root.shaderProfile === "vhs" ? 0.07 : 0.035; duration: 80 }
                 NumberAnimation { to: 0.0; duration: 140 }
