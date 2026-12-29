@@ -125,7 +125,7 @@ ApplicationWindow {
             if (p === "") continue
             var f = p.split(/[\\/]/).pop().replace(/\.[^.]+$/, "")
             out.push({ n: f, path: p, slot: "SLOT " + (i + 1), slotId: i,
-                       cur: (i === win.focusSlotId), index: idx })
+                       cur: (i === 0), index: idx })
         }
         return out
     }
@@ -712,6 +712,7 @@ ApplicationWindow {
             spacing: 0
 
             PlaylistPanel {
+                focusSlotId: win.focusSlotId
                 id: listPanel
                 sortMode: prefs.sortMode
                 onSortModeChanged: prefs.sortMode = sortMode

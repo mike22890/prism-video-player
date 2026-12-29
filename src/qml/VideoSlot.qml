@@ -72,15 +72,16 @@ Rectangle {
     // 新格长出来时的淡入（不拖：240ms 从透明到自己）
     opacity: 0
     NumberAnimation { id: introFade; target: root; property: "opacity"; to: 1; duration: 240; easing.type: Easing.OutCubic }
-    onFocusedChanged: { applyAudio(); if (focused) focusPulse.restart(); refreshQuality() }
+    onFocusedChanged: { applyAudio(); if (focused) focusPulse.restart() }
     onSlotCountChanged: refreshQuality()
     onSoloActiveChanged: refreshQuality()
-    // 非焦点格降载：多格时只给 900px 渲染 + 省电档，焦点格才全质量
+    // 网格模式所有格子同档（均衡）。以前非焦点格降到 900px+省电档，
+    // 结果鼠标在多格之间移动（focus 跟着 hover 变）→ 改 mpv 滤镜/FBO → 每换一格卡一下。
+    // 现在只有独占才动档位（applySoloState），hover 切焦点零 mpv 交互。
     function refreshQuality() {
         if (soloActive) return
-        if (focused) { setQualityTier(1); setRenderScale(0) }
-        else if (slotCount > 1 && source !== "") { setQualityTier(0); setRenderScale(900) }
-        else { setQualityTier(1); setRenderScale(0) }
+        setQualityTier(1)
+        setRenderScale(0)
     }
     SequentialAnimation {
         id: focusPulse
@@ -107,7 +108,7 @@ Rectangle {
         // 只在焦点格 + 有视频时启用；非焦点格不抓纹理，避免四路各抓一次 FBO 掉帧。
         ShaderEffectSource {
             id: videoSrc
-            sourceItem: root.focused ? video : null
+            sourceItem: video
             hideSource: false
             recursive: false
             live: ambient.visible             // 环境光关掉/非焦点格时不抓帧，省 FBO

@@ -16,6 +16,7 @@ Rectangle {
     id: root
 
     property int mode: 0        // 0 = 队列(网格里正在放的), 1 = 库(全部文件)
+    property int focusSlotId: 0  // 焦点格（队列高亮跟着走；由 Main 绑，避免改 model 触发重建）
     onModeChanged: console.log("VOLTA mode=" + mode + " lib=" + App.library.length)
     property var queueModel: []
     property string filterText: ""
@@ -297,7 +298,7 @@ Rectangle {
                 // 队列模式用 modelData.cur；库模式用 curPath 按路径比对，
                 // 都不依赖会重建 model 的东西 —— 点视频时列表位置不动。
                 readonly property bool isCurrent: (root.mode === 0)
-                                                  ? (modelData.cur === true)
+                                                  ? (modelData.slotId === root.focusSlotId)
                                                   : (modelData.path === root.curPath && root.curPath !== "")
                 property string thumb: ""
                 property bool thumbAsked: false
