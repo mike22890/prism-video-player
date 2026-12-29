@@ -578,6 +578,9 @@ ApplicationWindow {
     Item {
         id: appRoot
         anchors.fill: parent
+        opacity: 0
+        Component.onCompleted: introFade.start()
+        NumberAnimation { id: introFade; target: appRoot; property: "opacity"; from: 0; to: 1; duration: 180; easing.type: Easing.OutCubic }
 
         // 主题背景装饰：铺满整窗，内容盖在它上面
         ThemeBackdrop {

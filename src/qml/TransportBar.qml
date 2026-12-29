@@ -74,7 +74,7 @@ Rectangle {
             Text {
                 text: tb.glyph
                 color: tb.active ? Theme.accent : (hov.hovered ? Theme.ink : Theme.inkDim)
-                font.family: Theme.fontMono
+                font.family: tb.glyph === "文" ? Theme.fontFamily : Theme.fontMono
                 font.pixelSize: 15
                 Layout.alignment: Qt.AlignVCenter
             }

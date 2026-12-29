@@ -23,6 +23,7 @@
 #endif
 #include <QFontDatabase>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QLocalServer>
 #include <QLocalSocket>
@@ -35,6 +36,17 @@
 #include "core/appcontroller.h"
 #include "core/soundbank.h"
 #include "core/appassoc.h"
+
+// 双显卡笔记本（Optimus / AMD Switchable）：导出这对变量，驱动才会把 OpenGL 派到独显。
+// 实测（RTX 4060 Laptop）：独显让 4 路 + lanczos/deband 流畅，但进程启动 +1.4s、GL 上下文 +1.2s。
+// 策略：带片启动（真要播）→ 独显；空窗口启动 → 核显（快 2.4s）。PRISM_GPU=discrete|igpu 可强制。
+#if defined(Q_OS_WIN)
+extern "C" {
+__declspec(dllexport) quint32 NvOptimusEnablement = 0x00000000u;
+__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 0;
+}
+#endif
+
 
 // 日志路径：优先环境变量 VOLTA_LOG，否则用 exe 同目录
 // （不要硬编码绝对路径 —— 项目会搬家）
@@ -54,11 +66,15 @@ static QString logPath()
 static void vlog(const QString &msg)
 {
     static QFile s_log;
+    static QElapsedTimer s_clock;
+    if (!s_clock.isValid())
+        s_clock.start();
     if (!s_log.isOpen()) {
         s_log.setFileName(logPath());
         if (!s_log.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text))
             return;
     }
+    s_log.write(QStringLiteral("[+%1ms] ").arg(s_clock.elapsed()).toUtf8());
     s_log.write(msg.toUtf8());
     s_log.write("\n");
     s_log.flush();
@@ -82,6 +98,21 @@ int main(int argc, char *argv[])
     // 用 VOLTA_NO_VSYNC=1 单独试。
     if (qEnvironmentVariableIsSet("VOLTA_NO_VSYNC"))
         qputenv("QSG_NO_VSYNC", "1");
+
+    // 双显卡选择要在 QGuiApplication 之前定（驱动在建 GL 上下文前读这两个导出）
+    {
+#if defined(Q_OS_WIN)
+        const QByteArray gpu = qgetenv("PRISM_GPU").toLower();
+        bool hasFile = false;
+        for (int i = 1; i < argc; ++i) { const char *a = argv[i]; if (a && a[0] != '-') hasFile = true; }
+        bool discrete = hasFile;
+        if (gpu == "discrete") discrete = true;
+        else if (gpu == "igpu") discrete = false;
+        NvOptimusEnablement = discrete ? 1u : 0u;
+        AmdPowerXpressRequestHighPerformance = discrete ? 1 : 0;
+        vlog(QStringLiteral("gpu policy: %1").arg(discrete ? "discrete" : "integrated"));
+#endif
+    }
 
     QGuiApplication app(argc, argv);
     app.setApplicationName("VOLTA");
@@ -303,5 +334,7 @@ int main(int argc, char *argv[])
                  .arg(appController.currentDirectory()));
     }
 
-    return app.exec();
+    const int rc = app.exec();
+    vlog(QStringLiteral("event loop exited"));
+    return rc;
 }

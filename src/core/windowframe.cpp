@@ -1,4 +1,5 @@
 #include "core/windowframe.h"
+#include <cstdlib>
 
 #include <QEvent>
 #include <QTimer>
@@ -140,6 +141,14 @@ void WindowFrame::showWindowMenu(const QPoint &globalPos)
 bool WindowFrame::eventFilter(QObject *obj, QEvent *event)
 {
     if (obj == m_window) {
+        // 关窗口要「秒关」：隐藏后直接收尸，不等 mpv / 音频 / GL 的有序析构。
+        // 实测（带视频播放在独显上）有序析构能拖 3.6 秒，用户以为卡死。
+        if (event->type() == QEvent::Close) {
+            m_window->hide();
+            QTimer::singleShot(0, []() { std::_Exit(0); });
+            event->ignore();
+            return true;
+        }
         if (event->type() == QEvent::WindowStateChange) {
             emit windowStateChanged();
 #ifdef Q_OS_WIN
