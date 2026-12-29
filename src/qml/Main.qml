@@ -158,15 +158,15 @@ ApplicationWindow {
     function applyLoopMode(mode) {
         loopMode = mode
         console.log("VOLTA loop -> " + mode)
-        for (var i = 0; i < gridCount; ++i) {
+        // 同步给所有 4 个槽位（隐藏的也要）：它们常驻，等上场时才不会带着旧档位
+        for (var i = 0; i < slotRefs.length; ++i) {
             var s = slotById(i)
             if (s) s.setLoopMode(mode)
         }
     }
 
     function onSlotEnded(slotId) {
-        // 第 2..4 格不参与队列推进（推进只有第 1 格说了算），
-        // 但也不能就停在最后一帧 —— 自己从头再放，画面一直在动。
+        // 第 2..4 格不参与队列推进（推进只有第 1 格说了算）
         if (slotId !== 0) {
             var s = slotById(slotId)
             // 被独占逻辑暂停的格子播完不自启（否则「暂停其它」会被 EOF 偷偷解除）
@@ -174,12 +174,23 @@ ApplicationWindow {
                 console.log("VOLTA slot " + slotId + " ended while solo-paused, stay paused")
                 return
             }
+            // 循环关：停在最后一帧（之前这里无脑从头播）
+            if (loopMode === 0) return
             if (s) { s.seekTo(0); s.play() }
             console.log("VOLTA slot " + slotId + " ended -> replay from 0")
             return
         }
         if (loopMode === 1) return                  // 单集：引擎自己重播，不会走到这
-        if (loopMode === 2) { App.next(); return }  // 整列：到头绕回第一个
+        if (loopMode === 2) {
+            // 整列：单条队列时 next() 回到同一项 → source 不变不会重载 → 得自己 seek 回 0
+            if (App.playlistCount <= 1) {
+                var s0 = slotById(0)
+                if (s0) { s0.seekTo(0); s0.play() }
+            } else {
+                App.next()
+            }
+            return
+        }
         App.advance()                               // 其余：播完下一个
     }
 

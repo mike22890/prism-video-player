@@ -103,6 +103,8 @@ void MpvItem::ensurePlayer()
         m_player->setSpeed(m_speed);
     if (m_qualityTier != 1)
         m_player->setQualityTier(m_qualityTier);
+    // 懒创建之前 QML 已经 setLoopMode 过（启动时预存的循环模式）→ 必须同步给引擎
+    m_player->setLoopMode(m_loopMode);
     if (!m_shaderProfile.isEmpty())
         m_player->setShaderProfile(m_shaderProfile);
 }
