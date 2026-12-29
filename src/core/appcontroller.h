@@ -40,6 +40,8 @@ class AppController : public QObject {
     Q_PROPERTY(bool ambientLight READ ambientLight WRITE setAmbientLight NOTIFY ambientLightChanged)
     // 库 = 这次运行里打开过的所有目录汇总（队列只是当前目录）
     Q_PROPERTY(QVariantList library READ library NOTIFY libraryChanged)
+    // 系统双击判定间隔（毫秒）——列表单击要等这么久才落地，双击才认得出
+    Q_PROPERTY(int doubleClickMs READ doubleClickMs CONSTANT)
 
 public:
     explicit AppController(QObject *parent = nullptr);
@@ -59,6 +61,7 @@ public:
     bool muted() const { return m_muted; }
     bool ambientLight() const { return m_ambientLight; }
     QVariantList library() const { return m_libraryModel; }
+    int doubleClickMs() const;
 
     // 缩略图：返回缓存里的 file:// URL；没有就先排队生成，生成完发 thumbnailReady
     Q_INVOKABLE QString thumbnailForPath(const QString &path);

@@ -64,8 +64,16 @@ Rectangle {
     Component.onCompleted: {
         applyAudio()
         video.setShaderProfile(shaderProfile)
+        introFade.start()
     }
-    onFocusedChanged: applyAudio()
+    // 新格长出来时的淡入（不拖：240ms 从透明到自己）
+    opacity: 0
+    NumberAnimation { id: introFade; target: root; property: "opacity"; to: 1; duration: 240; easing.type: Easing.OutCubic }
+    onFocusedChanged: { applyAudio(); if (focused) focusPulse.restart() }
+    SequentialAnimation {
+        id: focusPulse
+        NumberAnimation { target: focusFrame; property: "opacity"; from: 0.3; to: 1; duration: 160; easing.type: Easing.OutCubic }
+    }
     onShaderProfileChanged: video.setShaderProfile(shaderProfile)
 
     Connections {
@@ -368,6 +376,11 @@ Rectangle {
                         width: parent.width * miniTrack.shownFrac
                         height: parent.height
                         color: Theme.accentDim
+                        gradient: Gradient {
+                            orientation: Gradient.Horizontal
+                            GradientStop { position: 0.0; color: Theme.accentDim }
+                            GradientStop { position: 1.0; color: Theme.accent }
+                        }
                     }
                     // A/B 标记
                     Rectangle {
@@ -397,6 +410,18 @@ Rectangle {
                                 root.seekTo(f * root.duration)
                         }
                         onCanceled: miniTrack.dragFrac = -1
+                    }
+                    // 进度小球：悬停或拖动时出现，给一点实物感
+                    Rectangle {
+                        visible: miniTrack.hoverX >= 0 || miniTrack.dragFrac >= 0
+                        width: 10; height: 10; radius: 5
+                        color: Theme.ink
+                        border.color: Theme.accent
+                        border.width: 2
+                        y: (miniTrack.height - height) / 2
+                        x: Math.max(-2, Math.min(miniTrack.width - width + 2,
+                             miniTrack.shownFrac * miniTrack.width - width / 2))
+                        z: 25
                     }
                     // 悬停时间气泡（在进度条上方跟着鼠标走）
                     Rectangle {
@@ -524,6 +549,7 @@ Rectangle {
 
     // ── 焦点描边：独立最上层，四边闭合，视频 FBO 盖不住 ──
     Rectangle {
+        id: focusFrame
         anchors.fill: parent
         color: "transparent"
         border.color: root.focused ? Theme.accent : Theme.border

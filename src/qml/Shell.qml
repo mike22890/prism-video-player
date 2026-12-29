@@ -84,14 +84,27 @@ Rectangle {
             RowLayout {
                 id: playRow
                 spacing: 8
-                Rectangle {
-                    width: 6; height: 6; radius: 3
-                    color: Theme.success
+                RowLayout {
+                    spacing: 2
                     Layout.alignment: Qt.AlignVCenter
-                    SequentialAnimation on opacity {
-                        running: true; loops: Animation.Infinite
-                        NumberAnimation { to: 0.3; duration: 1100; easing.type: Easing.InOutSine }
-                        NumberAnimation { to: 1.0; duration: 1100; easing.type: Easing.InOutSine }
+                    // 正在播放指示：三根跳动的均衡器条，比一个死圆点活
+                    Repeater {
+                        model: 3
+                        Rectangle {
+                            required property int index
+                            Layout.preferredWidth: 2
+                            Layout.preferredHeight: 14
+                            radius: 1
+                            color: Theme.success
+                            transformOrigin: Item.Bottom
+                            SequentialAnimation on scale {
+                                loops: Animation.Infinite
+                                PauseAnimation { duration: index * 110 }
+                                NumberAnimation { from: 0.35; to: 1.0; duration: 320; easing.type: Easing.InOutSine }
+                                NumberAnimation { from: 1.0; to: 0.35; duration: 320; easing.type: Easing.InOutSine }
+                                PauseAnimation { duration: (2 - index) * 90 }
+                            }
+                        }
                     }
                 }
                 Text {

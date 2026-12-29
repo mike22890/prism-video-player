@@ -64,6 +64,13 @@ ApplicationWindow {
     }
 
     readonly property bool isFullScreen: WindowCtl.fullScreen
+    // 顶栏「正在播放」显示当前第 1 格的片名（以前绑的是 toastText，提示条一消失就没了）
+    readonly property string currentTitle: {
+        var _ = App.playlist.length
+        var p = App.pathAt(App.currentIndex)
+        if (!p) return ""
+        return p.split(/[\\/]/).pop().replace(/\.[^.]+$/, "")
+    }
     // 搜索框正在输入时，所有单键快捷键让路（否则打 "/" "t" "b" 直接触发播放器动作）
     readonly property bool typing: listPanel.searchFocused
     property bool helpOpen: false
@@ -367,16 +374,20 @@ ApplicationWindow {
         function onExternalFilesReceived(paths) {
             console.log("VOLTA external files: " + paths.length)
             for (var i = 0; i < paths.length; ++i) {
-                var idx = App.indexForPath(paths[i])
-                if (idx < 0) {
-                    App.openFile("file:///" + paths[i])
-                    idx = App.currentIndex
+                var p = paths[i]
+                // 空窗口：直接打开并扫描同目录（第 1 格有内容的常规入口）
+                if (!sourceForSlot(0)) {
+                    App.openFile("file:///" + p)
+                    continue
                 }
-                if (idx >= 0) {
-                    if (gridCount === 1 && App.currentIndex === idx && !sourceForSlot(0))
-                        continue
-                    addToGrid(idx)
-                }
+                // 已经有一格在放：第 1 格不许被换掉。以前这里走 App.openFile()，
+                // 它会切 currentIndex → 第 1 格变新片，随后 addToGrid 又把同一项
+                // 塞进第 2 格，于是两格放同一个新视频（用户报的 bug）。
+                // 现在新文件只是 ensureInPlaylist 追加进队列，然后占下一格。
+                if (p === sourceForSlot(0)) { focusSlot(0); continue }
+                var idx = App.indexForPath(p)
+                if (idx < 0) idx = App.ensureInPlaylist(p)
+                if (idx >= 0) addToGrid(idx)
             }
         }
         function onPlaylistChanged() {
@@ -556,8 +567,13 @@ ApplicationWindow {
     }
 
     DropArea {
+        id: dropArea
         anchors.fill: parent
+        property bool dragActive: false
+        onEntered: function(drag) { if (drag.hasUrls) dragActive = true }
+        onExited: dragActive = false
         onDropped: function(drop) {
+            dragActive = false
             if (!drop.hasUrls) return
             var files = []
             for (var i = 0; i < drop.urls.length; ++i) {
@@ -662,7 +678,7 @@ ApplicationWindow {
             viewMode: win.viewMode
             viewStackDepth: win.viewStackDepth
             focusSlotId: win.focusSlotId
-            nowPlaying: win.toastText
+            nowPlaying: win.currentTitle
             onDragRequested: {
                 var w = win
                 if (w) w.startSystemMove()
@@ -688,7 +704,10 @@ ApplicationWindow {
                 onOpenRequested: win.openDialogNow()
                 onFocusSlotRequested: function(id) { win.focusSlot(id) }
                 onPlayIndexRequested: function(i) { App.playIndex(i); win.focusSlot(0) }
-                onAddToGridRequested: function(i) { win.addToGrid(i) }
+                onAddToGridRequested: function(path) {
+                    var idx = App.ensureInPlaylist(path)
+                    win.addToGrid(idx)
+                }
                 onOpenLibraryRequested: function(path) {
                     // 之前这里走 App.openLibraryItem(i)，它总是塞进第 1 格 ——
                     // 用户在第二个格子上悬停，点库里的片子，结果换的是第一个格。
@@ -827,6 +846,37 @@ ApplicationWindow {
             }
         }
     }
+    // ── 拖入文件时的落点提示：一整块虚线感边框 + 主题色淡幕 ────────
+    Item {
+        id: dropOverlay
+        anchors.fill: parent
+        z: 1450
+        visible: dropArea.dragActive
+        Rectangle {
+            id: dropCard
+            anchors.fill: parent
+            anchors.margins: 10
+            color: Theme.accent
+            opacity: 0.10
+            radius: Theme.radiusPanel
+            border.color: Theme.accent
+            border.width: 2
+            SequentialAnimation on border.width {
+                loops: Animation.Infinite
+                NumberAnimation { from: 2; to: 5; duration: 650; easing.type: Easing.InOutSine }
+                NumberAnimation { from: 5; to: 2; duration: 650; easing.type: Easing.InOutSine }
+            }
+        }
+        Text {
+            anchors.centerIn: parent
+            text: App.language === "en" ? "Drop to add to playlist" : "松手加入播放列表"
+            color: Theme.ink
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.fontSize + 4
+            font.bold: true
+        }
+    }
+
     // ── 快捷键帮助浮层（? / F1，Esc 关闭）────────────────────────
     Item {
         id: helpOverlay

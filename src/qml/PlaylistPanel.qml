@@ -64,7 +64,7 @@ Rectangle {
     signal openRequested()
     signal focusSlotRequested(int slotId)
     signal playIndexRequested(int index)
-    signal addToGridRequested(int index)
+    signal addToGridRequested(string path)
     // 库页签用路径传：列表是排过序的，下标跟 App.library 的下标对不上
     signal openLibraryRequested(string path)
 
@@ -376,29 +376,31 @@ Rectangle {
                 HoverHandler { id: itemHover }
 
                 MouseArea {
+                    id: clickArea
                     anchors.fill: parent
                     acceptedButtons: Qt.LeftButton
                     cursorShape: Qt.PointingHandCursor
-                    // 自己判双击：单击会触发 playIndex → 模型重建 → delegate 被换掉，
-                    // 系统级的 onDoubleClicked 永远等不到第二下（踩过）。
-                    property bool armed: false
+                    // 单击要等系统的双击窗口过去才落地：否则第一下就把模型重建了，
+                    // delegate 被销毁，Qt 的 onDoubleClicked 永远送不到 —— 之前只能手搓
+                    // 220ms armed，慢一点的双击就被拆成两次单击，第一格直接换成新片。
+                    property bool dblGuard: false   // Qt 双击后还会补发一次 clicked，吃掉它
                     onClicked: {
+                        if (dblGuard) { dblGuard = false; return }
                         Sfx.play("tap")
-                        if (armed) {
-                            armed = false
-                            clickTimer.stop()
-                            if (root.mode === 0) root.focusSlotRequested(modelData.slotId)
-                            else root.addToGridRequested(App.indexForPath(modelData.path))
-                        } else {
-                            armed = true
-                            clickTimer.start()
-                        }
+                        clickTimer.restart()
                     }
+                    onDoubleClicked: {
+                        dblGuard = true
+                        dblGuardReset.restart()
+                        clickTimer.stop()
+                        // 双击 = 开新的一格（排队列/库两种页签都一样）
+                        root.addToGridRequested(modelData.path)
+                    }
+                    Timer { id: dblGuardReset; interval: 80; onTriggered: clickArea.dblGuard = false }
                     Timer {
                         id: clickTimer
-                        interval: 220
+                        interval: Math.max(200, App.doubleClickMs)
                         onTriggered: {
-                            parent.armed = false
                             if (root.mode === 0) root.focusSlotRequested(modelData.slotId)
                             else root.openLibraryRequested(modelData.path)
                         }
@@ -435,11 +437,67 @@ Rectangle {
                         }
                         Text {
                             anchors.centerIn: parent
-                            visible: thumb === "" || parent.children[0].status !== Image.Ready
-                            text: isCurrent ? "▶" : (index + 1)
-                            color: isCurrent ? Theme.accent : Theme.inkDim
-                            font.family: isCurrent ? Theme.symbolFont : Theme.fontMono
+                            visible: !isCurrent && (thumb === "" || parent.children[0].status !== Image.Ready)
+                            text: index + 1
+                            color: Theme.inkDim
+                            font.family: Theme.fontMono
                             font.pixelSize: Theme.fontSize
+                        }
+                        // 有缩略图时，当前项的均衡器徽标压在左下角
+                        Rectangle {
+                            visible: isCurrent && thumb !== "" && parent.children[0].status === Image.Ready
+                            anchors.left: parent.left
+                            anchors.bottom: parent.bottom
+                            anchors.margins: 3
+                            width: 24; height: 16; radius: 3
+                            color: Theme.bg
+                            opacity: 0.86
+                            border.color: Theme.accent
+                            border.width: 1
+                            Row {
+                                anchors.centerIn: parent
+                                spacing: 2
+                                Repeater {
+                                    model: 3
+                                    Rectangle {
+                                        required property int index
+                                        width: 2; height: 10; radius: 1
+                                        color: Theme.accent
+                                        transformOrigin: Item.Bottom
+                                        SequentialAnimation on scale {
+                                            loops: Animation.Infinite
+                                            PauseAnimation { duration: index * 100 }
+                                            NumberAnimation { from: 0.35; to: 1.0; duration: 300; easing.type: Easing.InOutSine }
+                                            NumberAnimation { from: 1.0; to: 0.35; duration: 300; easing.type: Easing.InOutSine }
+                                            PauseAnimation { duration: (2 - index) * 80 }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        // 当前项：三根跃动的均衡器条代替死三角
+                        Row {
+                            anchors.centerIn: parent
+                            visible: isCurrent && (thumb === "" || parent.children[0].status !== Image.Ready)
+                            spacing: 2
+                            Repeater {
+                                model: 3
+                                Rectangle {
+                                    required property int index
+                                    width: 3
+                                    height: 16
+                                    radius: 1
+                                    color: Theme.accent
+                                    transformOrigin: Item.Bottom
+                                    SequentialAnimation on scale {
+                                        loops: Animation.Infinite
+                                        PauseAnimation { duration: index * 100 }
+                                        NumberAnimation { from: 0.3; to: 1.0; duration: 300; easing.type: Easing.InOutSine }
+                                        NumberAnimation { from: 1.0; to: 0.3; duration: 300; easing.type: Easing.InOutSine }
+                                        PauseAnimation { duration: (2 - index) * 80 }
+                                    }
+                                }
+                            }
                         }
                     }
 

@@ -47,7 +47,7 @@ Rectangle {
         abB = player.abLoopB
     }
 
-    // 精致的工具按钮：图标 + 可选短状态，圆点表示激活
+        // 精致的工具按钮：图标 + 可选短状态，圆点表示激活
     component ToolBtn: Item {
         id: tb
         property string glyph: ""
@@ -55,6 +55,8 @@ Rectangle {
         property bool active: false
         property string tip: ""
         signal clicked()
+        scale: hov.hovered ? 1.07 : 1.0
+        Behavior on scale { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
         Layout.preferredWidth: tb.status !== "" ? tipText.implicitWidth + 30 : 34
         Layout.preferredHeight: 34
         Layout.alignment: Qt.AlignVCenter

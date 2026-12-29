@@ -5,6 +5,8 @@
 #include <QCollator>
 #include <QDir>
 #include <QFileInfo>
+#include <QGuiApplication>
+#include <QStyleHints>
 #include <QLocale>
 #include <QProcess>
 #include <QSettings>
@@ -371,6 +373,13 @@ QString AppController::libraryPathAt(int index) const
     return m_libraryPaths.at(index);
 }
 
+int AppController::doubleClickMs() const
+{
+    // QML 列表用它区分单击/双击；默认 400~500ms，跟系统设置走
+    const int ms = QGuiApplication::styleHints()->mouseDoubleClickInterval();
+    return ms > 0 ? ms : 400;
+}
+
 int AppController::ensureInPlaylist(const QString &path)
 {
     const int existing = indexOfPath(path);
@@ -382,8 +391,16 @@ int AppController::ensureInPlaylist(const QString &path)
     m_playlist.append(QDir::cleanPath(abs));
     if (m_currentIndex < 0)
         m_currentIndex = 0;
+    // 别目录来的文件也得进「库」，否则双击开出来的新格在库里看不见
+    bool libChanged = false;
+    if (!m_libraryPaths.contains(QDir::cleanPath(abs))) {
+        m_libraryPaths.append(QDir::cleanPath(abs));
+        libChanged = true;
+    }
     rebuildModel();
     emit playlistChanged();
+    if (libChanged)
+        emit libraryChanged();
     qInfo("[VOLTA] ensureInPlaylist: +1 -> %d item(s)", int(m_playlist.size()));
     return m_playlist.size() - 1;
 }
