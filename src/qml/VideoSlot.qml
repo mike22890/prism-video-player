@@ -26,6 +26,8 @@ Rectangle {
     readonly property double position: video.position
     readonly property double duration: video.duration
     property bool abLoopActive: false
+    property int slotCount: 1          // 当前网格格数（Main 绑）
+    property bool soloActive: false     // 独占视图里（Main 绑）
     property double abLoopA: -1
     property double abLoopB: -1
     property int loopMode: 0
@@ -65,11 +67,21 @@ Rectangle {
         applyAudio()
         video.setShaderProfile(shaderProfile)
         introFade.start()
+        refreshQuality()
     }
     // 新格长出来时的淡入（不拖：240ms 从透明到自己）
     opacity: 0
     NumberAnimation { id: introFade; target: root; property: "opacity"; to: 1; duration: 240; easing.type: Easing.OutCubic }
-    onFocusedChanged: { applyAudio(); if (focused) focusPulse.restart() }
+    onFocusedChanged: { applyAudio(); if (focused) focusPulse.restart(); refreshQuality() }
+    onSlotCountChanged: refreshQuality()
+    onSoloActiveChanged: refreshQuality()
+    // 非焦点格降载：多格时只给 900px 渲染 + 省电档，焦点格才全质量
+    function refreshQuality() {
+        if (soloActive) return
+        if (focused) { setQualityTier(1); setRenderScale(0) }
+        else if (slotCount > 1 && source !== "") { setQualityTier(0); setRenderScale(900) }
+        else { setQualityTier(1); setRenderScale(0) }
+    }
     SequentialAnimation {
         id: focusPulse
         NumberAnimation { target: focusFrame; property: "opacity"; from: 0.3; to: 1; duration: 160; easing.type: Easing.OutCubic }

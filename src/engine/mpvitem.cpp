@@ -31,8 +31,6 @@ static void *getGlProcAddress(void *ctx, const char *name)
 MpvItem::MpvItem(QQuickItem *parent)
     : QQuickFramebufferObject(parent)
 {
-    m_player = new MpvPlayer(this);
-
     // ── resize 卡死的根治（用户报「动一下窗口卡好几秒」）────────────
     // QQuickFramebufferObject 默认 textureFollowsItemSize=true：item 尺寸每变
     // 一像素，Qt 就销毁旧 FBO、按新尺寸 createFramebufferObject、mpv 重绑渲染
@@ -42,6 +40,13 @@ MpvItem::MpvItem(QQuickItem *parent)
     // 视频源宽高比变了（换片）时，由 synchronize() 主动重建一次。
     setTextureFollowsItemSize(false);
 
+}
+
+void MpvItem::ensurePlayer()
+{
+    if (m_player)
+        return;
+    m_player = new MpvPlayer(this);
     // 帧就绪信号 → 请求重绘
     // 拖动边框期间不主动请求重绘：尺寸变化本身已经要求整窗重画，视频再叠一次
     // update() 只会让「一次尺寸变化」变成两帧（第二帧还得再等一个 vsync），
@@ -90,7 +95,18 @@ MpvItem::MpvItem(QQuickItem *parent)
         qInfo("[VOLTA] slot(%d) playback ended", m_source.isEmpty() ? -1 : 1);
         emit playbackEnded();
     });
+    // 懒创建前 QML 已经设过的值补上
+    if (!qFuzzyCompare(m_volume + 1.0, 101.0))
+        m_player->setVolume(m_volume);
+    m_player->setMuted(m_muted);
+    if (!qFuzzyCompare(m_speed + 1.0, 2.0))
+        m_player->setSpeed(m_speed);
+    if (m_qualityTier != 1)
+        m_player->setQualityTier(m_qualityTier);
+    if (!m_shaderProfile.isEmpty())
+        m_player->setShaderProfile(m_shaderProfile);
 }
+
 
 void MpvItem::setPausedFromEngine(bool p)
 {
@@ -114,6 +130,8 @@ void MpvItem::setSource(const QString &s)
     m_source = s;
     qInfo("[VOLTA] MpvItem::setSource('%s')", qPrintable(s));
     emit sourceChanged();
+    if (!s.isEmpty())
+        ensurePlayer();
     if (m_player)
         m_player->load(s);
 }
@@ -347,6 +365,7 @@ QSize MpvItem::preferredFboSize() const
 void MpvItem::setShaderProfile(const QString &name)
 {
     qInfo("[VOLTA] setShaderProfile('%s')", qPrintable(name));
+    m_shaderProfile = name;
     if (m_player)
         m_player->setShaderProfile(name);
 }
@@ -416,25 +435,8 @@ MpvPlayer::MpvPlayer(MpvItem *item)
     // 但那时才创建已经太晚）。
     // 连接到窗口的 beforeRendering（渲染线程 + GL context 就绪）
     // 注意：UniqueConnection 不能用在 lambda 上（Qt 不支持）→ 用成员标志防重复
-    connect(m_item, &MpvItem::windowChanged, this, [this]() {
-        if (m_hookedBeforeRendering)
-            return;
-        auto *w = m_item->window();
-        if (!w)
-            return;
-        m_hookedBeforeRendering = true;
-        connect(w, &QQuickWindow::beforeRendering, this, [this]() {
-            // 全屏切换/表面重建会换 GL context。旧 render context 指向死 context →
-            // mpv 每帧渲染失败 → 满屏黑、只能重启。检测到 context 变了就重建。
-            QOpenGLContext *ctx = QOpenGLContext::currentContext();
-            if (m_render && ctx && m_glContextForRender && ctx != m_glContextForRender) {
-                qInfo("[VOLTA] GL context changed -> rebuild render context");
-                mpv_render_context_free(m_render);
-                m_render = nullptr;
-            }
-            ensureRenderContext();
-        }, Qt::DirectConnection);
-    });
+    attachWindowHook();
+    connect(m_item, &MpvItem::windowChanged, this, [this]() { attachWindowHook(); });
 
     mpv_set_wakeup_callback(m_mpv, [](void *ctx) {
         // 回调在 mpv 线程 → 通知 Qt 线程处理事件
@@ -459,6 +461,25 @@ MpvPlayer::~MpvPlayer()
         mpv_terminate_destroy(m_mpv);
         m_mpv = nullptr;
     }
+}
+
+void MpvPlayer::attachWindowHook()
+{
+    if (m_hookedBeforeRendering)
+        return;
+    auto *w = m_item->window();
+    if (!w)
+        return;
+    m_hookedBeforeRendering = true;
+    connect(w, &QQuickWindow::beforeRendering, this, [this]() {
+        QOpenGLContext *ctx = QOpenGLContext::currentContext();
+        if (m_render && ctx && m_glContextForRender && ctx != m_glContextForRender) {
+            qInfo("[VOLTA] GL context changed -> rebuild render context");
+            mpv_render_context_free(m_render);
+            m_render = nullptr;
+        }
+        ensureRenderContext();
+    }, Qt::DirectConnection);
 }
 
 void MpvPlayer::ensureRenderContext()
@@ -642,6 +663,8 @@ void MpvPlayer::setQualityTier(int tier)
     mpv_set_property_string(m_mpv, "scale", scale);
     mpv_set_property_string(m_mpv, "cscale", scale);
     mpv_set_property_string(m_mpv, "dscale", m_qualityTier >= 1 ? "mitchell" : "bilinear");
+    // 最佳档再加一点锐化（gpu-next 的 sharpen 参数；不支持时静默无效）
+    mpv_set_property_string(m_mpv, "sharpen", m_qualityTier >= 2 ? "0.25" : "0.0");
     qInfo("[VOLTA] quality tier -> %d (deband=%s scale=%s)", m_qualityTier, deband, scale);
 }
 

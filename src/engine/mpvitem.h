@@ -46,8 +46,8 @@ class MpvItem : public QQuickFramebufferObject {
     Q_PROPERTY(QString videoSize READ videoSize NOTIFY videoSizeChanged)
     Q_PROPERTY(int videoWidth READ videoWidth NOTIFY videoSizeChanged)
     Q_PROPERTY(int videoHeight READ videoHeight NOTIFY videoSizeChanged)
-    Q_PROPERTY(int qualityTier READ qualityTier WRITE setQualityTier NOTIFY qualityTierChanged)
-    Q_PROPERTY(int renderScale READ renderScale WRITE setRenderScale NOTIFY renderScaleChanged)
+    Q_PROPERTY(int qualityTier READ qualityTier NOTIFY qualityTierChanged)   // 写入走 Q_INVOKABLE
+    Q_PROPERTY(int renderScale READ renderScale NOTIFY renderScaleChanged)   // 写入走 Q_INVOKABLE
     Q_PROPERTY(double speed READ speed NOTIFY speedChanged)   // 写入走 Q_INVOKABLE setSpeed()，跟 setVolume 同一套路
 
 public:
@@ -68,10 +68,10 @@ public:
     int videoHeight() const { return m_videoHeight; }
     // 画质档位 0=省电 1=均衡 2=最佳；独占时设2、多路降1
     int qualityTier() const { return m_qualityTier; }
-    void setQualityTier(int tier);
+    Q_INVOKABLE void setQualityTier(int tier);
     // 渲染长边像素：0=自动(跟随item)；>0=固定(独占时给足清晰度)
     int renderScale() const { return m_renderScale; }
-    void setRenderScale(int px);
+    Q_INVOKABLE void setRenderScale(int px);
     // 播放速度倍率（1.0 原速；0.25–4.0）。mpv 的 speed 属性，换片保持。
     double speed() const { return m_speed; }
     Q_INVOKABLE void setSpeed(double s);
@@ -136,6 +136,7 @@ public:
     void setPausedFromEngine(bool p);
 
     MpvPlayer *player() const { return m_player; }
+    void ensurePlayer();   // 懒创建：第一次 setSource 才真正 new MpvPlayer（空启动省 3 个 mpv 实例）
 
 signals:
     void sourceChanged();
@@ -174,6 +175,7 @@ private:
     int m_qualityTier = 1;
     int m_renderScale = 0;
     double m_speed = 1.0;
+    QString m_shaderProfile;
     double m_volume = 100.0;
     bool m_muted = false;
     double m_abA = -1.0;
@@ -202,7 +204,7 @@ public:
     void setSpeed(double s);
     void setLoopMode(int mode);   // 0=off 1=file 2=playlist
     void setShaderProfile(const QString &name);
-    void setQualityTier(int tier);
+    Q_INVOKABLE void setQualityTier(int tier);
 
     // 渲染（由 Renderer 调用）
     // prepareRender(): mpv 这一帧有没有新东西要画。没有就别画 ——
@@ -234,6 +236,7 @@ signals:
 
 private:
     void ensureRenderContext();
+    void attachWindowHook();
     void readProperties();
 
     mpv_handle *m_mpv = nullptr;
@@ -258,6 +261,7 @@ private:
     QOpenGLContext *m_glContextForRender = nullptr;  // render context 绑定的是哪个 GL context
     int m_qualityTier = 1;
     bool m_gpuNext = false;
+    QString m_shaderProfile;
     QString m_pendingSource;   // 渲染上下文就绪前排队的源
 };
 

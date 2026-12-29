@@ -764,6 +764,8 @@ ApplicationWindow {
                         Layout.maximumHeight: Infinity
 
                         slotId: 0
+                        slotCount: win.gridCount
+                        soloActive: win.viewMode === "solo"
                         Component.onCompleted: { setLoopMode(win.loopMode); win.registerSlot(0, this) }
                         visible: win.viewMode === "grid" || win.focusSlotId === 0
                         focused: win.focusSlotId === 0
@@ -790,6 +792,8 @@ ApplicationWindow {
                             Layout.maximumHeight: Infinity
 
                             slotId: slotNo
+                            slotCount: win.gridCount
+                            soloActive: win.viewMode === "solo"
                             Component.onCompleted: { setLoopMode(win.loopMode); win.registerSlot(slotNo, this) }
                             // 上场的条件：格数够 + (网格视图 或 正在独占这一格)
                             visible: slotNo < win.gridCount

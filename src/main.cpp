@@ -105,9 +105,10 @@ int main(int argc, char *argv[])
     {
 #if defined(Q_OS_WIN)
         const QByteArray gpu = qgetenv("PRISM_GPU").toLower();
-        bool hasFile = false;
-        for (int i = 1; i < argc; ++i) { const char *a = argv[i]; if (a && a[0] != '-') hasFile = true; }
-        bool discrete = hasFile;
+        int fileCount = 0;
+        for (int i = 1; i < argc; ++i) { const char *a = argv[i]; if (a && a[0] != '-') ++fileCount; }
+        // 单文件走核显（启动快 ~1.3s，Ultra 5 核显放单个视频够用）；多文件/多格才上独显。
+        bool discrete = fileCount >= 2;
         if (gpu == "discrete") discrete = true;
         else if (gpu == "igpu") discrete = false;
         NvOptimusEnablement = discrete ? 1u : 0u;
