@@ -89,8 +89,8 @@ Rectangle {
             sourceItem: root.focused ? video : null
             hideSource: false
             recursive: false
-            live: true
-            textureSize: Qt.size(160, 90)   // 降采样：辉光本就模糊，小纹理足够且便宜
+            live: ambient.visible             // 环境光关掉/非焦点格时不抓帧，省 FBO
+            textureSize: Qt.size(160, 90)      // 降采样：辉光本就模糊，小纹理足够且便宜
         }
         ShaderEffect {
             id: ambient
@@ -105,8 +105,9 @@ Rectangle {
                 if (pw <= 0 || ph <= 0) return Qt.vector4d(0,0,1,1)
                 return Qt.vector4d(video.x/pw, video.y/ph, video.width/pw, video.height/ph)
             }
-            property real uPad0: 0
-            property real uPad1: 0
+            // 播放中才呼吸；暂停/减动效时冻结（静态辉光仍然在）
+            property real uMotion: (root.loaded && !root.paused && !Theme.reduceMotion) ? 1 : 0
+            property real uIntensity: 1.0
             fragmentShader: "qrc:/qml/ambient_glow.frag.qsb"
             NumberAnimation on uTime {
                 from: 0; to: 1000; duration: 1000000

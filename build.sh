@@ -5,8 +5,8 @@
 set -e
 cd "$(dirname "$0")"
 
-export PATH="/c/Users/16324/scoop/apps/gcc/current/bin:$PATH"
 ROOT="$(pwd)"
+export PATH="$ROOT/qt/Tools/mingw1310_64/bin:$ROOT/qt/6.10.2/mingw_64/bin:$PATH"
 WROOT="$(cygpath -w "$ROOT")"
 BIN="$ROOT/build/bin"
 
@@ -17,7 +17,7 @@ QT_W="$(cygpath -w "$ROOT/qt/6.10.2/mingw_64")"
 export CMAKE_PREFIX_PATH="$QT_W"
 
 # 构建前先杀掉正在跑的 exe —— 不杀链接器报 Permission denied（老坑）
-powershell -NoProfile -Command "Stop-Process -Name prism -Force -ErrorAction SilentlyContinue; Stop-Process -Name prism -Force -ErrorAction SilentlyContinue" >/dev/null 2>&1 || true
+taskkill /F /IM prism.exe >/dev/null 2>&1 || true
 sleep 0.6
 
 if [ ! -d build ]; then
@@ -32,6 +32,14 @@ fi
 # 只增量构建会在模板变更后继续用旧的空图标路径。
 "$CMAKE" -S "$WROOT" -B "$WROOT/build" > cfg.log 2>&1 || {
     echo "=== CONFIG FAILED ==="; tail -30 cfg.log; exit 1; }
+
+# 预编译 GLSL 片段着色器（ShaderEffect 只吃 qsb）
+QSB="$ROOT/qt/6.10.2/mingw_64/bin/qsb.exe"
+"$QSB" --qt6 "$(cygpath -w "$ROOT/shaders/ambient_glow.frag")" -o "$(cygpath -w "$ROOT/shaders/ambient_glow.frag.qsb")" > qsb.log 2>&1 || { echo "=== QSB FAILED ==="; cat qsb.log; exit 1; }
+"$QSB" --qt6 "$(cygpath -w "$ROOT/shaders/bg_dynamic.frag")" -o "$(cygpath -w "$ROOT/shaders/bg_dynamic.frag.qsb")" >> qsb.log 2>&1 || { echo "=== QSB FAILED ==="; cat qsb.log; exit 1; }
+cp -f "$ROOT/shaders/ambient_glow.frag.qsb" "$ROOT/src/qml/ambient_glow.frag.qsb"
+cp -f "$ROOT/shaders/bg_dynamic.frag.qsb" "$ROOT/src/qml/bg_dynamic.frag.qsb"
+
 
 "$CMAKE" --build "$WROOT/build" > build.log 2>&1 || {
     echo "=== BUILD FAILED ==="; grep -E "error:|Error" build.log | head -25; exit 1; }

@@ -1,11 +1,13 @@
 #pragma once
 // 全局音效引擎 —— 任何交互都能喊它发声，音色跟着当前主题走。
 // 每个主题目录下有四组 wav：tap / hover / nav / toggle。
-// 用 QSoundEffect 轮转槽位，快速连点不会互相打断；hover 类带节流防吵。
+// 每种音两个常驻 QSoundEffect（换主题时一次性装载），连点两下不互相打断；
+// 不在播放时改 source —— setSource 会重新解码，第一次点有延迟。
 
 #include <QObject>
 #include <QUrl>
 #include <QHash>
+#include <QList>
 #include <QElapsedTimer>
 
 class QSoundEffect;
@@ -35,15 +37,14 @@ signals:
     void enabledChanged();
 
 private:
-    void rebuildUrls();
+    void rebuildVoices();
     QString findThemesDir() const;
 
     QString m_themeId = QStringLiteral("terminal");
     bool m_enabled = true;
-    QHash<QString, QUrl> m_urls;      // kind -> 当前主题的音效 URL
-    QHash<QString, qint64> m_last;    // kind -> 上次播放时刻（ms），节流
-    QVector<QSoundEffect *> m_slots;  // 轮转槽位
-    int m_rr = 0;
+    QHash<QString, QList<QSoundEffect *>> m_voices; // kind -> 2 个常驻声部
+    QHash<QString, qint64> m_last;     // kind -> 上次播放时刻（ms），节流
+    QHash<QString, int> m_rr;          // kind -> 轮转索引
     QElapsedTimer m_clock;
 };
 
