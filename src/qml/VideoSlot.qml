@@ -310,26 +310,23 @@ Rectangle {
         }
     }
 
-    // ── 每格自己的控制条（gridplayer 那套）──
+    // ── 每格自己的控制条：浮在画面底部的玻璃药丸 ──
     Rectangle {
         id: ownBar
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        height: 46
+        anchors.leftMargin: 8
+        anchors.rightMargin: 8
+        anchors.bottomMargin: 6
+        height: 42
         z: 60
-        color: Theme.bg
-        opacity: root.focused ? 0.92 : 0.72
+        radius: Theme.radiusButton
+        color: Theme.surface
+        border.color: root.focused ? Theme.accent : Theme.border
+        border.width: 1
+        opacity: root.focused ? 0.94 : 0.78
         Behavior on opacity { NumberAnimation { duration: Theme.motionDuration } }
-
-        Rectangle {
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.right: parent.right
-            height: 1
-            color: Theme.border
-            opacity: 0.6
-        }
 
         RowLayout {
             anchors.fill: parent
@@ -528,7 +525,7 @@ Rectangle {
     MouseArea {
         id: mouse
         anchors.fill: parent
-        anchors.bottomMargin: 46
+        anchors.bottomMargin: 56
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         acceptedButtons: Qt.LeftButton

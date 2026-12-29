@@ -55,7 +55,8 @@ ApplicationWindow {
         slotRefs = a            // 整只重新赋值，绑定才会重算
     }
     function trimSlotRefs(n) {
-        slotRefs = slotRefs.slice(0, n)
+        // 4 个 VideoSlot 固定常驻（只用 visible 上场），不再销毁 → 登记表不动。
+        // 保留函数空壳：调用点不用改，读的人也知道这里不再是「销毁 delegate」。
     }
     // 焦点格：跟着 focusSlotId 和登记表走
     readonly property var focusedSlot: {
@@ -257,7 +258,7 @@ ApplicationWindow {
         viewMode = "solo"
         focusSlot(slotId)
         // 独占：当前格最佳画质、其它格暂停并降档（用户要的「放大看清楚」）
-        for (var i = 0; i < slotRefs.length; ++i) {
+        for (var i = 0; i < win.gridCount; ++i) {
             var s = slotRefs[i]
             if (s) s.applySoloState(i === slotId)
         }
@@ -269,7 +270,7 @@ ApplicationWindow {
         if (viewStackDepth > 0) {
             viewStackDepth -= 1
             viewMode = "grid"
-            for (var i = 0; i < slotRefs.length; ++i) {
+            for (var i = 0; i < win.gridCount; ++i) {
                 var s = slotRefs[i]
                 if (s) s.exitSoloState()
             }
@@ -551,6 +552,21 @@ ApplicationWindow {
         openDialog.open()
     }
 
+    // 统一的「打开」入口：空窗口 → 整目录打开（原行为）；
+    // 已有第 1 格在放 → 不打断它，新文件排到后面的格（保住 A-B 循环/速度等设置）
+    function openPaths(paths) {
+        if (!sourceForSlot(0)) { App.openFiles(paths); return }
+        for (var i = 0; i < paths.length; ++i) {
+            var raw = String(paths[i])
+            var p = raw.replace(/^file:\/\//, "")
+            try { p = decodeURIComponent(p) } catch (e) {}
+            if (p === "" || p === sourceForSlot(0)) continue
+            var idx = App.indexForPath(p)
+            if (idx < 0) idx = App.ensureInPlaylist(p)
+            if (idx >= 0) addToGrid(idx)
+        }
+    }
+
     FileDialog {
         id: openDialog
         title: "打开视频"
@@ -561,7 +577,7 @@ ApplicationWindow {
         ]
         onAccepted: {
             console.log("VOLTA dialog picked " + selectedFile)
-            App.openFile(selectedFile)
+            win.openPaths([selectedFile])
         }
         onRejected: console.log("VOLTA dialog cancelled")
     }
@@ -581,7 +597,7 @@ ApplicationWindow {
                     files.push(drop.urls[i])
             }
             if (files.length > 0) {
-                App.openFiles(files)
+                win.openPaths(files)
                 toast(App.tr["toast.added"].replace("%1", files.length))
             }
         }
@@ -734,13 +750,37 @@ ApplicationWindow {
                     rowSpacing: 6
                     columnSpacing: 6
 
+                    // 固定 4 个格子永远存在（只用 visible 控制谁上场）：
+                    // 以前是 Repeater(model: gridCount)，加一格就会把所有 delegate
+                    // 重建 → 第 1 格重新 loadfile，A-B 循环/速度/播放进度全被洗掉
+                    // （用户报的「打开新视频，第一个视频的设置全刷新」）。
+                    VideoSlot {
+                        id: slot0
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Layout.minimumWidth: 0
+                        Layout.minimumHeight: 0
+                        Layout.maximumWidth: Infinity
+                        Layout.maximumHeight: Infinity
+
+                        slotId: 0
+                        Component.onCompleted: { setLoopMode(win.loopMode); win.registerSlot(0, this) }
+                        visible: win.viewMode === "grid" || win.focusSlotId === 0
+                        focused: win.focusSlotId === 0
+                        shaderProfile: win.shaderProfile
+                        source: win.sourceForSlot(0)
+
+                        onSlotFocused: win.focusSlot(0)
+                        onSlotDoubleClicked: win.toggleSolo(0)
+                        onPlaybackEnded: function(id) { win.onSlotEnded(id) }
+                        onHint: function(t) { win.toast("SLOT 1 · " + t) }
+                    }
+
                     Repeater {
-                        model: win.gridCount
-                        // 新长出来的格子马上跟上当前的循环模式（否则加到第 2 格
-                        // 时它还是「关」，跟其它格子不一致）
-                        onItemAdded: function(index, item) { item.setLoopMode(win.loopMode) }
+                        model: 3
                         delegate: VideoSlot {
                             required property int index
+                            readonly property int slotNo: index + 1
 
                             Layout.fillWidth: true
                             Layout.fillHeight: true
@@ -749,18 +789,20 @@ ApplicationWindow {
                             Layout.maximumWidth: Infinity
                             Layout.maximumHeight: Infinity
 
-                            slotId: index
-                            Component.onCompleted: win.registerSlot(index, this)
-                            visible: win.viewMode === "grid" || win.focusSlotId === index
-                            focused: win.focusSlotId === index
+                            slotId: slotNo
+                            Component.onCompleted: { setLoopMode(win.loopMode); win.registerSlot(slotNo, this) }
+                            // 上场的条件：格数够 + (网格视图 或 正在独占这一格)
+                            visible: slotNo < win.gridCount
+                                     && (win.viewMode === "grid" || win.focusSlotId === slotNo)
+                            focused: win.focusSlotId === slotNo
                             shaderProfile: win.shaderProfile
-                            source: win.sourceForSlot(index)
+                            source: win.sourceForSlot(slotNo)
 
-                            onSlotFocused: win.focusSlot(index)
-                            onSlotDoubleClicked: win.toggleSolo(index)
-                            onCloseRequested: win.removeSlot(index)
+                            onSlotFocused: win.focusSlot(slotNo)
+                            onSlotDoubleClicked: win.toggleSolo(slotNo)
+                            onCloseRequested: win.removeSlot(slotNo)
                             onPlaybackEnded: function(id) { win.onSlotEnded(id) }
-                            onHint: function(t) { win.toast("SLOT " + (index + 1) + " · " + t) }
+                            onHint: function(t) { win.toast("SLOT " + (slotNo + 1) + " · " + t) }
                         }
                     }
                 }
@@ -772,12 +814,20 @@ ApplicationWindow {
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: 12
                     z: 200
-                    width: toastLab.implicitWidth + 24
-                    height: 28
-                    radius: Theme.radiusButton
+                    width: toastLab.implicitWidth + 34
+                    height: 30
+                    radius: 15
                     color: Theme.surface
                     border.color: Theme.accent
                     border.width: 1
+                    // 左侧一颗主题色小圆点，提示条也有主视觉
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.leftMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 6; height: 6; radius: 3
+                        color: Theme.accent
+                    }
                     opacity: win.toastText !== "" ? 0.97 : 0
                     visible: opacity > 0.01
                     scale: win.toastText !== "" ? 1 : 0.9
