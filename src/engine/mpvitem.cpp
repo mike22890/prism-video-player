@@ -477,18 +477,36 @@ void MpvPlayer::ensureRenderContext()
     }
     m_glContextForRender = glCtx;   // 记录绑定的是哪个 context（换 context 时重建）
     mpv_opengl_init_params glInit{ &getGlProcAddress, glCtx };
-    mpv_render_param params[] = {
+    // 优先 gpu-next 渲染后端（mpv 0.42 起 libmpv render API 支持，走 libplacebo：
+    // 色彩管理 / HDR tonemap / 缩放质量都比老 vo_gpu 好一档）。不支持就退回默认。
+    mpv_render_param paramsNext[] = {
         { MPV_RENDER_PARAM_API_TYPE, const_cast<char *>(MPV_RENDER_API_TYPE_OPENGL) },
         { MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &glInit },
+        { MPV_RENDER_PARAM_RENDERER, const_cast<char *>(MPV_RENDER_RENDERER_GPU_NEXT) },
         { MPV_RENDER_PARAM_INVALID, nullptr }
     };
-    int rc = mpv_render_context_create(&m_render, m_mpv, params);
+    int rc = mpv_render_context_create(&m_render, m_mpv, paramsNext);
+    m_gpuNext = (rc >= 0);
+    if (rc < 0) {
+        qWarning("[VOLTA] gpu-next render backend unavailable (%d), fallback to default", rc);
+        mpv_render_param params[] = {
+            { MPV_RENDER_PARAM_API_TYPE, const_cast<char *>(MPV_RENDER_API_TYPE_OPENGL) },
+            { MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &glInit },
+            { MPV_RENDER_PARAM_INVALID, nullptr }
+        };
+        rc = mpv_render_context_create(&m_render, m_mpv, params);
+    }
     if (rc < 0) {
         qWarning("[VOLTA] mpv_render_context_create failed: %d", rc);
         emit errorOccurred(QStringLiteral("渲染上下文创建失败"));
         return;
     }
-    qInfo("[VOLTA] libmpv render context ready");
+    if (m_gpuNext) {
+        // gpu-next 时代推荐的高质量 tonemap（社区 2025 共识，不是官方文档）
+        mpv_set_property_string(m_mpv, "tone-mapping", "spline");
+    }
+    qInfo("[VOLTA] libmpv render context ready renderer=%s",
+          m_gpuNext ? "gpu-next" : "gpu");
 
     // 渲染上下文就绪 → 现在才能真正加载视频。
     // **不能在这里直接 loadNow()**：当前线程是场景图渲染线程，而

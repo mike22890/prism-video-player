@@ -257,6 +257,7 @@ private:
     bool m_hookedBeforeRendering = false;
     QOpenGLContext *m_glContextForRender = nullptr;  // render context 绑定的是哪个 GL context
     int m_qualityTier = 1;
+    bool m_gpuNext = false;
     QString m_pendingSource;   // 渲染上下文就绪前排队的源
 };
 
