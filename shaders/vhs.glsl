@@ -1,37 +1,57 @@
 //!HOOK MAIN
 //!BIND HOOKED
-//!DESC volta vhs v2 (tracking band + chroma bleed + grain)
+//!DESC volta vhs v3 dynamic (rolling tracking tear + head-switch noise + dropouts + chroma bleed)
 
-float hash(vec2 p)
-{
-    return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
-}
+float vh21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 
 vec4 hook()
 {
-    vec2 pos = HOOKED_pos;
+    float T  = float(frame) / 30.0;
+    vec2  pos = HOOKED_pos;
+    vec2  px  = 1.0 / HOOKED_size;
 
-    // 横向抖动：行与行错开，像磁带被拉扯
-    float wob = sin(pos.y * 220.0) * 0.0012 + sin(pos.y * 37.0) * 0.0009;
-    vec2  p   = pos + vec2(wob, 0.0);
+    // 行抖动（磁带拉扯感）
+    pos.x += sin(pos.y * 230.0 + T * 38.0) * 0.0016 + sin(pos.y * 47.0 - T * 17.0) * 0.0011;
 
-    // 色度渗漏：红蓝跑得比绿远
-    float r = HOOKED_tex(p + vec2( 0.0022, 0.0)).r;
-    float b = HOOKED_tex(p + vec2(-0.0022, 0.0)).b;
-    vec4  c = HOOKED_tex(p);
+    // 慢慢向上滚的跟踪噪声带
+    float bp   = 1.0 - fract(T * 0.23 + 0.15);
+    float bw   = exp(-pow((pos.y - bp) * 13.0, 2.0));
+    pos.x += bw * sin(pos.y * 310.0 + T * 90.0) * 0.012;
 
-    // 纵向柔化（磁带分辨率低）
-    vec3 soft = (HOOKED_tex(p + vec2(0.0, 0.0018)).rgb
-               + HOOKED_tex(p - vec2(0.0, 0.0018)).rgb) * 0.25 + c.rgb * 0.5;
+    // 底部磁头切换噪声带
+    float hsRow = smoothstep(0.962, 1.0, pos.y);
+    float hsN   = vh21(vec2(floor(pos.y * 420.0), floor(T * 24.0)));
+    pos.x += hsRow * (0.004 + 0.012 * hsN);
 
-    // 追踪噪声带：屏幕上一条慢慢滚的亮带
-    float band = smoothstep(0.08, 0.0, abs(fract(pos.y * 1.7) - 0.5));
+    // 色度渗漏（红蓝错位）+ 纵向柔化
+    float r = HOOKED_tex(pos + vec2( 3.0 * px.x, 0.0)).r;
+    float b = HOOKED_tex(pos - vec2( 3.0 * px.x, 0.0)).b;
+    vec4  c = HOOKED_tex(pos);
+    vec3  soft = (HOOKED_tex(pos + vec2(0.0, 2.0 * px.y)).rgb
+                + HOOKED_tex(pos - vec2(0.0, 2.0 * px.y)).rgb) * 0.25 + c.rgb * 0.5;
 
-    // 颗粒
-    float n = hash(pos * HOOKED_size) * 0.09;
+    // 信号丢失：偶尔一行横条闪白
+    float ry = floor(pos.y * 230.0);
+    float rx = floor(pos.x * 80.0);
+    float tb = floor(T * 12.0);
+    float rowOn = step(0.984, vh21(vec2(ry, tb)));
+    float seg   = step(0.55, vh21(vec2(rx, ry * 1.371 + tb)));
+    float drop  = rowOn * seg;
 
-    vec3 col = vec3(r, soft.g, b) * 0.93 + n + band * 0.05;
-    col = mix(col, col * vec3(1.02, 0.99, 1.04), 0.4);   // 偏一点紫，磁带味
+    // 动态颗粒 + 跟踪带亮噪
+    float grain = (vh21(pos * HOOKED_size + T * 61.0) - 0.5) * 0.15;
+    float bandNoise = bw * (0.10 + 0.18 * vh21(vec2(pos.y * 200.0, floor(T * 24.0))));
 
-    return vec4(col, 1.0);
+    vec3 col = vec3(r, soft.g, b);
+    col = mix(col, col * vec3(1.04, 0.97, 1.06), 0.5);
+    col += grain + bandNoise;
+    col += drop * 0.45;
+    col += hsRow * vh21(vec2(floor(pos.x * HOOKED_size.x), floor(T * 30.0))) * 0.55;
+
+    // 稍微提饱和
+    float l = dot(col, vec3(0.299, 0.587, 0.114));
+    col = mix(vec3(l), col, 1.12);
+
+    col *= 0.97 + 0.03 * random;
+    return vec4(clamp(col, 0.0, 1.4), 1.0);
 }

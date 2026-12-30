@@ -75,6 +75,7 @@ ApplicationWindow {
     // 搜索框正在输入时，所有单键快捷键让路（否则打 "/" "t" "b" 直接触发播放器动作）
     readonly property bool typing: listPanel.searchFocused
     property bool helpOpen: false
+    property string pickerMode: ""        // "" | theme | shader
     // 正在拖/拉窗口边框（WM_ENTERSIZEMOVE..WM_EXITSIZEMOVE）。拖动期间装饰动画
     // 一律停 —— 每一帧动画都要一次 present，而一次 present 就是 12~15ms；
     // 它和「跟手」抢的是同一个 vsync，抢输了窗口就掉到鼠标后面。
@@ -106,8 +107,8 @@ ApplicationWindow {
         return out
     }
     property int themeIdx: 0
-    readonly property var shaderProfiles: ["", "crt", "vhs", "neon", "lcd", "pixel"]
-    readonly property var shaderLabels: [App.tr["shader.off"], App.tr["shader.crt"], App.tr["shader.vhs"], App.tr["shader.neon"], App.tr["shader.lcd"], App.tr["shader.pixel"]]
+    readonly property var shaderProfiles: ["", "crt", "vhs", "neon", "lcd", "pixel", "holo"]
+    readonly property var shaderLabels: [App.tr["shader.off"], App.tr["shader.crt"], App.tr["shader.vhs"], App.tr["shader.neon"], App.tr["shader.lcd"], App.tr["shader.pixel"], App.tr["shader.holo"]]
     property int shaderIdx: 0
     readonly property string shaderProfile: shaderProfiles[shaderIdx]
     readonly property string themeLabel: themeLabels[themeIdx]
@@ -306,8 +307,8 @@ ApplicationWindow {
     // 主题切换转场：一条发光扫描线从上扫到下 + 播该主题的专属音效。
     // 转场层在 rootCol 里（id: themeWipe），这里只发信号触发。
     signal themeSwitchFlash()
-    function cycleTheme() {
-        themeIdx = (themeIdx + 1) % themeIds.length
+    function selectTheme(idx) {
+        themeIdx = ((idx % themeIds.length) + themeIds.length) % themeIds.length
         var id = themeIds[themeIdx]
         Theme.loadTheme(id)
         App.themeId = id
@@ -323,13 +324,41 @@ ApplicationWindow {
         toast(App.tr["toast.theme"].replace("%1", themeLabels[themeIdx] || id))
         console.log("VOLTA theme -> " + id)
     }
+    function cycleTheme() { selectTheme(themeIdx + 1) }
 
-    function cycleShader() {
-        Sfx.play("toggle")
-        shaderIdx = (shaderIdx + 1) % shaderProfiles.length
+    function selectShader(idx) {
+        shaderIdx = ((idx % shaderProfiles.length) + shaderProfiles.length) % shaderProfiles.length
         toast(App.tr["toast.shader"].replace("%1", shaderLabels[shaderIdx]))
         console.log("VOLTA shader -> " + (shaderProfiles[shaderIdx] === ""
                                           ? "off" : shaderProfiles[shaderIdx]))
+    }
+    function cycleShader() {
+        Sfx.play("toggle")
+        selectShader(shaderIdx + 1)
+    }
+
+    // ── 主题 / 着色器 弹出选择框（点一次直接点中，不用一圈圈切）──
+    readonly property var pickerItems: {
+        var out = []
+        if (pickerMode === "theme") {
+            for (var i = 0; i < themeIds.length; ++i)
+                out.push({ label: themeLabels[i] || themeIds[i], sub: themeIds[i] })
+        } else if (pickerMode === "shader") {
+            for (var j = 0; j < shaderProfiles.length; ++j)
+                out.push({ label: shaderLabels[j], sub: shaderProfiles[j] === "" ? "off" : shaderProfiles[j] })
+        }
+        return out
+    }
+    readonly property int pickerActive: pickerMode === "theme" ? themeIdx
+                                      : (pickerMode === "shader" ? shaderIdx : -1)
+    readonly property string pickerTitle: pickerMode === "theme" ? App.tr["btn.theme"]
+                                         : (pickerMode === "shader" ? App.tr["btn.shader"] : "")
+    function openPicker(mode) { Sfx.play("tap"); pickerMode = mode }
+    function closePicker() { pickerMode = "" }
+    function pickerPick(i) {
+        if (pickerMode === "theme") selectTheme(i)
+        else if (pickerMode === "shader") { Sfx.play("toggle"); selectShader(i) }
+        pickerMode = ""
     }
 
     // ── 播放速度（只作用于焦点格；每格各自记自己的倍率）──
@@ -364,8 +393,8 @@ ApplicationWindow {
             ["D",            en ? "Close last slot" : "关掉最后一格"],
             ["L",            en ? "Loop mode" : "循环模式"],
             ["B",            en ? "A-B loop" : "A-B 循环"],
-            ["T",            en ? "Next theme" : "下一个主题"],
-            ["S",            en ? "Next video shader" : "下一个视频着色器"],
+            ["T",            en ? "Theme picker" : "主题选择"],
+            ["S",            en ? "Shader picker" : "着色器选择"],
             ["A",            en ? "Ambient light" : "环境光开关"],
             ["F11",          en ? "Fullscreen" : "全屏"],
             ["O",            en ? "Open file" : "打开文件"],
@@ -501,6 +530,11 @@ ApplicationWindow {
                 if (args[a].indexOf("--theme=") === 0) forceTheme = args[a].substring(8)
                 if (args[a] === "--help") win.helpOpen = true
                 if (args[a].indexOf("--filter=") === 0) listPanel.filterText = args[a].substring(9)
+                if (args[a].indexOf("--picker=") === 0) win.pickerMode = args[a].substring(9)
+                if (args[a].indexOf("--shader=") === 0) {
+                    var si = shaderProfiles.indexOf(args[a].substring(9))
+                    if (si >= 0) win.shaderIdx = si
+                }
             }
         } catch (e) {}
         // 命令行指定主题（验收入口）：覆盖 prefs，强制加载并同步索引
@@ -630,8 +664,8 @@ ApplicationWindow {
     Shortcut { sequence: "M"; enabled: !win.typing; onActivated: { Sfx.play("toggle"); App.muted = !App.muted; toast(App.muted ? "静音" : "取消静音") } }
     Shortcut { sequence: "F"; enabled: !win.typing; onActivated: win.toggleSolo(win.focusSlotId) }
     Shortcut { sequence: "F11"; onActivated: { Sfx.play("toggle"); win.toggleFullScreen() } }
-    Shortcut { sequence: "T"; enabled: !win.typing; onActivated: win.cycleTheme() }
-    Shortcut { sequence: "S"; enabled: !win.typing; onActivated: win.cycleShader() }
+    Shortcut { sequence: "T"; enabled: !win.typing && win.pickerMode === ""; onActivated: win.openPicker("theme") }
+    Shortcut { sequence: "S"; enabled: !win.typing && win.pickerMode === ""; onActivated: win.openPicker("shader") }
     Shortcut { sequence: "A"; enabled: !win.typing; onActivated: { App.ambientLight = !App.ambientLight; win.toast(App.ambientLight ? "环境光：开" : "环境光：关") } }
     Shortcut { sequence: "G"; enabled: !win.typing; onActivated: { Sfx.play("toggle"); win.cycleGridCount() } }
     Shortcut { sequence: "D"; enabled: !win.typing; onActivated: { Sfx.play("toggle"); win.removeLastSlot() } }
@@ -668,6 +702,7 @@ ApplicationWindow {
         enabled: !win.typing
         onActivated: {
             console.log("VOLTA esc: fullscreen=" + WindowCtl.fullScreen + " view=" + win.viewMode)
+            if (win.pickerMode !== "") { win.closePicker(); return }
             if (win.helpOpen) { win.helpOpen = false; return }
             if (listPanel.hasFilter) { listPanel.clearFilter(); return }
             if (WindowCtl.fullScreen) win.toggleFullScreen()
@@ -907,8 +942,8 @@ ApplicationWindow {
             onGridCountRequested: win.cycleGridCount()
             onViewToggleRequested: win.toggleSolo(win.focusSlotId)
             onFullscreenRequested: win.toggleFullScreen()
-            onThemeRequested: win.cycleTheme()
-            onShaderRequested: win.cycleShader()
+            onThemeRequested: win.openPicker("theme")
+            onShaderRequested: win.openPicker("shader")
             onHintRequested: function(t) { win.toast(t) }
             onPlayerChanged: bar.syncFromPlayer()
             Connections {
@@ -1029,6 +1064,123 @@ ApplicationWindow {
         }
     }
 
+    // ── 主题 / 着色器 选择弹层（点底栏按钮或 T / S 打开，一次点中）──
+    Item {
+        id: pickerOverlay
+        x: 0; y: 0
+        width: win.width; height: win.height
+        z: 1700
+        visible: win.pickerMode !== ""
+        opacity: visible ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+
+        Rectangle {
+            anchors.fill: parent
+            color: "#000000"
+            opacity: 0.55
+            MouseArea { anchors.fill: parent; onClicked: win.closePicker() }
+        }
+
+        Rectangle {
+            id: pickerCard
+            anchors.centerIn: parent
+            width: Math.min(640, win.width - 80)
+            height: pickerCol.implicitHeight + 40
+            color: Theme.panelColor
+            radius: Theme.radiusPanel
+            border.color: Theme.accent
+            border.width: 1
+            opacity: 0.98
+
+            ColumnLayout {
+                id: pickerCol
+                anchors.fill: parent
+                anchors.margins: 20
+                spacing: 14
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+                    Rectangle {
+                        width: 3; height: 16; radius: 1; color: Theme.accent
+                    }
+                    Text {
+                        text: win.pickerTitle
+                        color: Theme.ink
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fontSize + 3
+                        font.bold: true
+                    }
+                    Item { Layout.fillWidth: true }
+                    Text {
+                        text: App.language === "en" ? "Click to pick · Esc to close"
+                                                    : "点击选择 · Esc 关闭"
+                        color: Theme.inkDim
+                        opacity: 0.7
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 11
+                    }
+                }
+
+                Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border; opacity: 0.4 }
+
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: 10
+                    readonly property real tileW: (pickerCard.width - 40 - 20) / 3
+
+                    Repeater {
+                        model: win.pickerItems
+                        delegate: Rectangle {
+                            id: pickTile
+                            readonly property bool active: index === win.pickerActive
+                            width: parent.tileW
+                            height: 58
+                            radius: Theme.radiusButton
+                            color: active ? Theme.accentDim
+                                          : (tileMa.containsMouse ? Theme.surfaceAlt : Qt.rgba(0, 0, 0, 0.15))
+                            border.color: active ? Theme.accent
+                                                 : (tileMa.containsMouse ? Theme.accent : Theme.border)
+                            border.width: active ? 2 : 1
+                            scale: tileMa.containsMouse ? 1.03 : 1.0
+                            Behavior on scale { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
+                            Behavior on color { ColorAnimation { duration: 120 } }
+
+                            Column {
+                                anchors.centerIn: parent
+                                spacing: 3
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: modelData.label
+                                    color: pickTile.active ? Theme.ink : Theme.ink
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fontSize + 1
+                                    font.bold: pickTile.active
+                                }
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: modelData.sub
+                                    color: Theme.inkDim
+                                    opacity: 0.65
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: 9
+                                    font.letterSpacing: 1
+                                }
+                            }
+
+                            MouseArea {
+                                id: tileMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: win.pickerPick(index)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     }  // appRoot
 
     // ── 主题切换转场：发光扫描线从上扫到下 ─────────────────
@@ -1084,4 +1236,5 @@ ApplicationWindow {
             function onThemeSwitchFlash() { console.log("VOLTA theme flash signal"); wipeAnim.restart() }
         }
     }
+
 }
