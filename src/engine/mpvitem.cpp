@@ -9,6 +9,9 @@
 #include <QQuickWindow>
 #include <QOpenGLFramebufferObject>
 #include <QOpenGLFunctions>
+#include <QOpenGLShaderProgram>
+#include <QOpenGLBuffer>
+#include <QOpenGLVertexArrayObject>
 #include <QThread>
 #include <QTimer>
 
@@ -130,6 +133,7 @@ void MpvItem::setSource(const QString &s)
     if (m_source == s)
         return;
     m_source = s;
+    ++m_trailRev;
     qInfo("[VOLTA] MpvItem::setSource('%s')", qPrintable(s));
     emit sourceChanged();
     if (!s.isEmpty())
@@ -368,6 +372,7 @@ void MpvItem::setShaderProfile(const QString &name)
 {
     qInfo("[VOLTA] setShaderProfile('%s')", qPrintable(name));
     m_shaderProfile = name;
+    ++m_trailRev;
     if (m_player)
         m_player->setShaderProfile(name);
 }
@@ -917,6 +922,147 @@ void MpvRenderer::render()
         return;
     m_forceRender = false;
     p->renderFrame(fbo);
+    if (m_item->trailEnabled())
+        applyTrail(fbo);
+}
+
+// ── CRT 磷酸余辉：当前帧与上一帧按 keep 混合（轻微动态模糊/拖影）。
+// 用两个离屏 FBO 乒乓：acc = mix(cur, prevAcc, keep)，再把 acc 拷回 Qt 的 FBO。
+// 只在 crt 档跑；其它档一行开销都没有。失败时静默退回原画面（不破坏播放）。
+bool MpvRenderer::ensureTrailProgram()
+{
+    if (m_trProg)
+        return m_trVbo != nullptr;
+    QOpenGLContext *ctx = QOpenGLContext::currentContext();
+    if (!ctx)
+        return false;
+    const QSurfaceFormat fmt = ctx->format();
+    m_trailCore = !ctx->isOpenGLES() && (fmt.majorVersion() > 3 ||
+                  (fmt.majorVersion() == 3 && fmt.minorVersion() >= 3));
+    static const char *vsCore =
+        "#version 330 core\n"
+        "in vec2 aPos; out vec2 vUv;\n"
+        "void main(){ vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }\n";
+    static const char *fsCore =
+        "#version 330 core\n"
+        "uniform sampler2D uCur; uniform sampler2D uPrev; uniform float uKeep;\n"
+        "in vec2 vUv; out vec4 o;\n"
+        "void main(){ o = mix(texture(uCur, vUv), texture(uPrev, vUv), uKeep); }\n";
+    static const char *vsOld =
+        "#version 120\n"
+        "attribute vec2 aPos; varying vec2 vUv;\n"
+        "void main(){ vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }\n";
+    static const char *fsOld =
+        "#version 120\n"
+        "uniform sampler2D uCur; uniform sampler2D uPrev; uniform float uKeep;\n"
+        "varying vec2 vUv;\n"
+        "void main(){ gl_FragColor = mix(texture2D(uCur, vUv), texture2D(uPrev, vUv), uKeep); }\n";
+    auto *prog = new QOpenGLShaderProgram;
+    if (!prog->addShaderFromSourceCode(QOpenGLShader::Vertex, m_trailCore ? vsCore : vsOld) ||
+        !prog->addShaderFromSourceCode(QOpenGLShader::Fragment, m_trailCore ? fsCore : fsOld)) {
+        qWarning("[VOLTA] trail shader compile failed: %s", qPrintable(prog->log()));
+        delete prog;
+        return false;
+    }
+    prog->bindAttributeLocation("aPos", 0);
+    if (!prog->link()) {
+        qWarning("[VOLTA] trail shader link failed: %s", qPrintable(prog->log()));
+        delete prog;
+        return false;
+    }
+    auto *vbo = new QOpenGLBuffer(QOpenGLBuffer::VertexBuffer);
+    vbo->create();
+    vbo->bind();
+    static const float verts[] = { -1.f, -1.f,  1.f, -1.f, -1.f, 1.f,  1.f, 1.f };
+    vbo->allocate(verts, sizeof(verts));
+    vbo->release();
+    QOpenGLVertexArrayObject *vao = new QOpenGLVertexArrayObject;
+    if (vao->create()) {
+        vao->bind();
+        vbo->bind();
+        prog->bind();
+        prog->enableAttributeArray(0);
+        prog->setAttributeBuffer(0, GL_FLOAT, 0, 2, 0);
+        prog->disableAttributeArray(0);
+        prog->release();
+        vbo->release();
+        vao->release();
+    }
+    m_trProg = prog;
+    m_trVbo = vbo;
+    m_trVao = vao;
+    return true;
+}
+
+void MpvRenderer::applyTrail(QOpenGLFramebufferObject *fbo)
+{
+    QOpenGLContext *ctx = QOpenGLContext::currentContext();
+    if (!ctx || !fbo)
+        return;
+    if (!ensureTrailProgram())
+        return;
+    const QSize sz = fbo->size();
+    if (!m_accA || m_accA->size() != sz) {
+        delete m_accA; delete m_accB;
+        m_accA = new QOpenGLFramebufferObject(sz, QOpenGLFramebufferObject::NoAttachment, GL_TEXTURE_2D, GL_RGBA8);
+        m_accB = new QOpenGLFramebufferObject(sz, QOpenGLFramebufferObject::NoAttachment, GL_TEXTURE_2D, GL_RGBA8);
+        m_prevIsA = false;
+        m_trailValid = false;
+        qInfo("[VOLTA] trail frame-blend active %dx%d keep=%.2f core=%d vao=%d",
+              sz.width(), sz.height(), m_trailKeep, m_trailCore ? 1 : 0,
+              (m_trVao && m_trVao->isCreated()) ? 1 : 0);
+    }
+    if (m_trailRev != m_item->trailRev()) {
+        m_trailRev = m_item->trailRev();
+        m_trailValid = false;
+    }
+    QOpenGLFunctions *f = ctx->functions();
+    QOpenGLFramebufferObject *dst = m_prevIsA ? m_accB : m_accA;
+    QOpenGLFramebufferObject *src = m_prevIsA ? m_accA : m_accB;
+
+    f->glDisable(GL_BLEND);
+    f->glDisable(GL_DEPTH_TEST);
+    f->glDisable(GL_SCISSOR_TEST);
+    f->glDisable(GL_CULL_FACE);
+    f->glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+
+    m_trProg->bind();
+    m_trVbo->bind();
+    if (m_trVao && m_trVao->isCreated())
+        m_trVao->bind();
+    m_trProg->enableAttributeArray(0);
+    m_trProg->setAttributeBuffer(0, GL_FLOAT, 0, 2, 0);
+
+    // 1) acc = mix(cur, prevAcc, keep)
+    dst->bind();
+    f->glViewport(0, 0, sz.width(), sz.height());
+    f->glActiveTexture(GL_TEXTURE0);
+    f->glBindTexture(GL_TEXTURE_2D, fbo->texture());
+    f->glActiveTexture(GL_TEXTURE1);
+    f->glBindTexture(GL_TEXTURE_2D, src->texture());
+    m_trProg->setUniformValue("uCur", 0);
+    m_trProg->setUniformValue("uPrev", 1);
+    m_trProg->setUniformValue("uKeep", m_trailValid ? m_trailKeep : 0.0f);
+    f->glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+
+    // 2) 把 acc 画回 Qt 的 FBO（uKeep=0 → 取 uCur）
+    fbo->bind();
+    f->glViewport(0, 0, sz.width(), sz.height());
+    f->glActiveTexture(GL_TEXTURE0);
+    f->glBindTexture(GL_TEXTURE_2D, dst->texture());
+    f->glActiveTexture(GL_TEXTURE1);
+    f->glBindTexture(GL_TEXTURE_2D, dst->texture());
+    m_trProg->setUniformValue("uKeep", 0.0f);
+    f->glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+
+    m_trProg->disableAttributeArray(0);
+    if (m_trVao && m_trVao->isCreated())
+        m_trVao->release();
+    m_trVbo->release();
+    m_trProg->release();
+
+    m_prevIsA = !m_prevIsA;
+    m_trailValid = true;
 }
 
 void MpvRenderer::synchronize(QQuickFramebufferObject *item)

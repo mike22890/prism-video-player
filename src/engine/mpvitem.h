@@ -28,6 +28,9 @@
 struct mpv_handle;
 struct mpv_render_context;
 class QOpenGLContext;
+class QOpenGLShaderProgram;
+class QOpenGLBuffer;
+class QOpenGLVertexArrayObject;
 
 namespace volta {
 
@@ -71,6 +74,9 @@ public:
     Q_INVOKABLE void setQualityTier(int tier);
     // 渲染长边像素：0=自动(跟随item)；>0=固定(独占时给足清晰度)
     int renderScale() const { return m_renderScale; }
+    // CRT 磷酸余辉 / 轻微动态模糊：只对 crt 档开，在 GL 渲染线程里做帧混合
+    bool trailEnabled() const { return m_shaderProfile == QLatin1String("crt"); }
+    int trailRev() const { return m_trailRev; }
     Q_INVOKABLE void setRenderScale(int px);
     // 播放速度倍率（1.0 原速；0.25–4.0）。mpv 的 speed 属性，换片保持。
     double speed() const { return m_speed; }
@@ -176,6 +182,7 @@ private:
     int m_renderScale = 0;
     double m_speed = 1.0;
     QString m_shaderProfile;
+    int m_trailRev = 0;
     double m_volume = 100.0;
     bool m_muted = false;
     double m_abA = -1.0;
@@ -275,12 +282,26 @@ public:
     void synchronize(QQuickFramebufferObject *item) override;
 
 private:
+    void applyTrail(QOpenGLFramebufferObject *fbo);
+    bool ensureTrailProgram();
+
     MpvItem *m_item = nullptr;
     QSize m_fboSize;        // 当前 FBO 尺寸（createFramebufferObject 里落定）
     QSize m_wantSize;       // 上一帧算出来的目标尺寸
     QSize m_targetSize;     // 下一次 createFramebufferObject 要用的尺寸
     QElapsedTimer m_wantTimer;  // 目标尺寸的稳定计时（拖动期间不重建 FBO）
     bool m_forceRender = true;  // 新建的 FBO 是空的，必须先画一帧
+    // ── CRT 帧混合（动态模糊）：acc = mix(cur, prevAcc, keep)
+    QOpenGLShaderProgram *m_trProg = nullptr;
+    QOpenGLBuffer *m_trVbo = nullptr;
+    QOpenGLVertexArrayObject *m_trVao = nullptr;
+    QOpenGLFramebufferObject *m_accA = nullptr;
+    QOpenGLFramebufferObject *m_accB = nullptr;
+    bool m_prevIsA = false;
+    bool m_trailValid = false;
+    bool m_trailCore = false;
+    int m_trailRev = -1;
+    float m_trailKeep = 0.30f;   // 保留上一帧的比例（越大拖影越长）
 };
 
 } // namespace volta

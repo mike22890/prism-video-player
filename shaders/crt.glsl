@@ -114,6 +114,13 @@ vec4 hook()
     // 回 gamma（不加对比度，避免刺眼）
     vec3 outc = gam(col);
 
+    // ── 褪色（老显像管/旧磁带味：压对比抬黑位、去饱和 20%、暖黄偏色）
+    vec3 faded = outc * 0.85 + vec3(0.055, 0.052, 0.042);
+    outc = mix(outc, faded, 0.65);
+    float lumaF = dot(outc, vec3(0.299, 0.587, 0.114));
+    outc = mix(vec3(lumaF), outc, 0.85);
+    outc *= vec3(1.02, 0.99, 0.94);
+
     // ── 暗角 + 圆角管罩
     float vig = 1.0 - dot(d, d) * 0.15;
     vec2  cd  = abs(d);
