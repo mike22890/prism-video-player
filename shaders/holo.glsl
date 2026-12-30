@@ -11,19 +11,19 @@ vec4 hook()
     vec2  px  = 1.0 / HOOKED_size;
 
     // 持续横向切片错位（全息投影不稳）
-    pos.x += sin(pos.y * 70.0 + T * 4.0) * 0.0018
-           + sin(pos.y * 210.0 - T * 11.0) * 0.0009;
+    pos.x += sin(pos.y * 70.0 + T * 4.0) * 0.0010
+           + sin(pos.y * 210.0 - T * 11.0) * 0.0005;
 
     // 每 ~2 秒一次强故障块
     float gb = floor(T * 0.5);
     float glOn = step(0.78, vh21(vec2(gb, 2.3)));
     float row = floor(pos.y * 32.0);
-    pos.x += glOn * step(0.75, vh21(vec2(row, gb))) * (vh21(vec2(row + 1.0, gb)) - 0.5) * 0.03;
+    pos.x += glOn * step(0.80, vh21(vec2(row, gb))) * (vh21(vec2(row + 1.0, gb)) - 0.5) * 0.015;
 
     // 全息重影（轻微双重像）
     vec3 c  = HOOKED_tex(pos).rgb;
     vec3 gh = HOOKED_tex(pos + vec2(3.0 * px.x, 1.5 * px.y)).rgb;
-    vec3 col = mix(c, gh, 0.22);
+    vec3 col = mix(c, gh, 0.10);
 
     // 亮度→冷青单色全息色
     float l = dot(col, vec3(0.25, 0.60, 0.15));
@@ -46,7 +46,7 @@ vec4 hook()
     holo *= sl + sweep * 0.45;
 
     // 干扰条纹（时隐时现）
-    float inter = step(0.94, vh21(vec2(floor(pos.y * 110.0), floor(T * 14.0))));
+    float inter = step(0.97, vh21(vec2(floor(pos.y * 110.0), floor(T * 14.0))));
     holo += inter * vec3(0.10, 0.35, 0.40) * 0.6;
 
     // 边缘暗角 + 上下渐隐
@@ -55,6 +55,6 @@ vec4 hook()
     holo *= smoothstep(0.0, 0.05, pos.y) * smoothstep(1.0, 0.95, pos.y);
 
     // 闪烁
-    holo *= 0.93 + 0.07 * random;
+    holo *= 0.965 + 0.035 * random;
     return vec4(holo, 1.0);
 }

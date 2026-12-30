@@ -12,9 +12,9 @@ vec4 hook()
 
     // 每 ~1.6 秒一次切条故障
     float gb   = floor(T * 0.62);
-    float glOn = step(0.84, vh21(vec2(gb, 9.1)));
+    float glOn = step(0.90, vh21(vec2(gb, 9.1)));
     float slice = floor(pos.y * 40.0);
-    pos.x += glOn * (vh21(vec2(slice, gb)) - 0.5) * 0.024;
+    pos.x += glOn * (vh21(vec2(slice, gb)) - 0.5) * 0.012;
 
     // 轻微桶形
     vec2  d = pos * 2.0 - 1.0;
@@ -23,7 +23,7 @@ vec4 hook()
         return vec4(0.05, 0.02, 0.09, 1.0);
 
     // 脉动色差
-    float ca = 0.0020 + 0.0012 * sin(T * 1.3);
+    float ca = 0.0012 + 0.0007 * sin(T * 1.3);
     vec3  c  = HOOKED_tex(p).rgb;
     vec3  cr = HOOKED_tex(p + vec2( ca, 0.0)).rgb;
     vec3  cb = HOOKED_tex(p - vec2( ca, 0.0)).rgb;
@@ -40,7 +40,7 @@ vec4 hook()
     glow += HOOKED_tex(p + vec2( 2.8,-2.8) * px).rgb;
     glow += HOOKED_tex(p + vec2(-2.8,-2.8) * px).rgb;
     glow *= 0.125;
-    col += max(glow - 0.12, vec3(0.0)) * 0.55;
+    col += max(glow - 0.30, vec3(0.0)) * 0.65;
 
     // 横向变形镜头光斑（anamorphic streak）
     vec3 streak = vec3(0.0);
@@ -63,6 +63,6 @@ vec4 hook()
 
     // 细颗粒
     col += (vh21(p * 913.0 + T * 37.0) - 0.5) * 0.025;
-    col *= 0.975 + 0.025 * random;
+    col *= 0.988 + 0.012 * random;
     return vec4(col, 1.0);
 }
